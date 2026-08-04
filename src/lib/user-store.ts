@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { promises as fileSystem } from "node:fs";
-import path from "node:path";
+import { readJsonFile, writeJsonFile } from "@/lib/json-store";
 
 export type CommunityUserRecord = {
   id: string;
@@ -16,36 +15,21 @@ type UserDatabaseFile = {
   users: CommunityUserRecord[];
 };
 
-const dataDirectoryPath = path.join(process.cwd(), "data");
-const usersDatabaseFilePath = path.join(dataDirectoryPath, "users.json");
-
-async function ensureUsersDatabaseFile(): Promise<void> {
-  await fileSystem.mkdir(dataDirectoryPath, { recursive: true });
-  try {
-    await fileSystem.access(usersDatabaseFilePath);
-  } catch {
-    const emptyDatabase: UserDatabaseFile = { users: [] };
-    await fileSystem.writeFile(
-      usersDatabaseFilePath,
-      JSON.stringify(emptyDatabase, null, 2),
-      "utf8",
-    );
-  }
-}
+const USERS_FILE_NAME = "users.json";
+const EMPTY_USERS_DATABASE: UserDatabaseFile = { users: [] };
 
 async function readUsersDatabase(): Promise<UserDatabaseFile> {
-  await ensureUsersDatabaseFile();
-  const fileContents = await fileSystem.readFile(usersDatabaseFilePath, "utf8");
-  return JSON.parse(fileContents) as UserDatabaseFile;
+  const database = await readJsonFile<UserDatabaseFile>(
+    USERS_FILE_NAME,
+    EMPTY_USERS_DATABASE,
+  );
+  return {
+    users: Array.isArray(database.users) ? database.users : [],
+  };
 }
 
 async function writeUsersDatabase(database: UserDatabaseFile): Promise<void> {
-  await ensureUsersDatabaseFile();
-  await fileSystem.writeFile(
-    usersDatabaseFilePath,
-    JSON.stringify(database, null, 2),
-    "utf8",
-  );
+  await writeJsonFile(USERS_FILE_NAME, database);
 }
 
 /**

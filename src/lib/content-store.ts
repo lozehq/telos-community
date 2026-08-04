@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { promises as fileSystem } from "node:fs";
-import path from "node:path";
+import { readJsonFile, writeJsonFile } from "@/lib/json-store";
 import {
   COVER_GRADIENTS,
   type CommunityPostRecord,
@@ -14,30 +13,17 @@ type ContentDatabaseFile = {
   works: CommunityWorkRecord[];
 };
 
-const dataDirectoryPath = path.join(process.cwd(), "data");
-const contentDatabaseFilePath = path.join(dataDirectoryPath, "content.json");
-
-async function ensureContentDatabaseFile(): Promise<void> {
-  await fileSystem.mkdir(dataDirectoryPath, { recursive: true });
-  try {
-    await fileSystem.access(contentDatabaseFilePath);
-  } catch {
-    const emptyDatabase: ContentDatabaseFile = { posts: [], works: [] };
-    await fileSystem.writeFile(
-      contentDatabaseFilePath,
-      JSON.stringify(emptyDatabase, null, 2),
-      "utf8",
-    );
-  }
-}
+const CONTENT_FILE_NAME = "content.json";
+const EMPTY_CONTENT_DATABASE: ContentDatabaseFile = {
+  posts: [],
+  works: [],
+};
 
 async function readContentDatabase(): Promise<ContentDatabaseFile> {
-  await ensureContentDatabaseFile();
-  const fileContents = await fileSystem.readFile(
-    contentDatabaseFilePath,
-    "utf8",
+  const parsedDatabase = await readJsonFile<Partial<ContentDatabaseFile>>(
+    CONTENT_FILE_NAME,
+    EMPTY_CONTENT_DATABASE,
   );
-  const parsedDatabase = JSON.parse(fileContents) as Partial<ContentDatabaseFile>;
   return {
     posts: Array.isArray(parsedDatabase.posts) ? parsedDatabase.posts : [],
     works: Array.isArray(parsedDatabase.works) ? parsedDatabase.works : [],
@@ -47,12 +33,7 @@ async function readContentDatabase(): Promise<ContentDatabaseFile> {
 async function writeContentDatabase(
   database: ContentDatabaseFile,
 ): Promise<void> {
-  await ensureContentDatabaseFile();
-  await fileSystem.writeFile(
-    contentDatabaseFilePath,
-    JSON.stringify(database, null, 2),
-    "utf8",
-  );
+  await writeJsonFile(CONTENT_FILE_NAME, database);
 }
 
 function pickCoverGradient(seedText: string): string {

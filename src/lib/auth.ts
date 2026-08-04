@@ -100,25 +100,30 @@ export async function clearSessionCookie(): Promise<void> {
 }
 
 export async function getCurrentUser(): Promise<PublicUserProfile | null> {
-  const cookieStore = await cookies();
-  const sessionCookie = cookieStore.get(AUTH_COOKIE_NAME);
-  if (!sessionCookie?.value) {
+  try {
+    const cookieStore = await cookies();
+    const sessionCookie = cookieStore.get(AUTH_COOKIE_NAME);
+    if (!sessionCookie?.value) {
+      return null;
+    }
+
+    const sessionPayload = await verifySessionToken(sessionCookie.value);
+    if (!sessionPayload) {
+      return null;
+    }
+
+    const userRecord = await findUserById(sessionPayload.sub);
+    if (!userRecord) {
+      return null;
+    }
+
+    const founderRank = userRecord.isEarlyMember
+      ? await getFounderRankByUserId(userRecord.id)
+      : null;
+
+    return toPublicUserProfile(userRecord, founderRank);
+  } catch (error) {
+    console.warn("[auth] getCurrentUser failed", error);
     return null;
   }
-
-  const sessionPayload = await verifySessionToken(sessionCookie.value);
-  if (!sessionPayload) {
-    return null;
-  }
-
-  const userRecord = await findUserById(sessionPayload.sub);
-  if (!userRecord) {
-    return null;
-  }
-
-  const founderRank = userRecord.isEarlyMember
-    ? await getFounderRankByUserId(userRecord.id)
-    : null;
-
-  return toPublicUserProfile(userRecord, founderRank);
 }
