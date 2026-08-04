@@ -1,0 +1,124 @@
+import { SignJWT, jwtVerify } from "jose";
+import { cookies } from "next/headers";
+import type { PublicUserProfile } from "@/lib/user-store";
+import {
+  findUserById,
+  getFounderRankByUserId,
+  toPublicUserProfile,
+} from "@/lib/user-store";
+
+
+export const AUTH_COOKIE_NAME = "telos_session";
+
+const SESSION_DURATION_SECONDS = 60 * 60 * 24 * 14;
+
+type SessionTokenPayload = {
+  sub: string;
+  email: string;
+  displayName: string;
+  isEarlyMember: boolean;
+};
+
+function getAuthSecretKey() {
+  const secretValue =
+    process.env.AUTH_SECRET ??
+    "telos-dev-secret-change-me-in-production-32chars";
+  return new TextEncoder().encode(secretValue);
+}
+
+export function isWithinEarlyMemberWindow(referenceDate = new Date()): boolean {
+  const cutoffValue = process.env.EARLY_MEMBER_CUTOFF;
+  if (!cutoffValue) {
+    return true;
+  }
+  const cutoffDate = new Date(cutoffValue);
+  if (Number.isNaN(cutoffDate.getTime())) {
+    return true;
+  }
+  return referenceDate.getTime() <= cutoffDate.getTime();
+}
+
+export async function createSessionToken(
+  user: PublicUserProfile,
+): Promise<string> {
+  return new SignJWT({
+    email: user.email,
+    displayName: user.displayName,
+    isEarlyMember: user.isEarlyMember,
+  })
+    .setProtectedHeader({ alg: "HS256" })
+    .setSubject(user.id)
+    .setIssuedAt()
+    .setExpirationTime(`${SESSION_DURATION_SECONDS}s`)
+    .sign(getAuthSecretKey());
+}
+
+export async function verifySessionToken(
+  token: string,
+): Promise<SessionTokenPayload | null> {
+  try {
+    const verificationResult = await jwtVerify(token, getAuthSecretKey());
+    const payload = verificationResult.payload;
+    if (
+      typeof payload.sub !== "string" ||
+      typeof payload.email !== "string" ||
+      typeof payload.displayName !== "string"
+    ) {
+      return null;
+    }
+    return {
+      sub: payload.sub,
+      email: payload.email,
+      displayName: payload.displayName,
+      isEarlyMember: Boolean(payload.isEarlyMember),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function setSessionCookie(token: string): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.set(AUTH_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: SESSION_DURATION_SECONDS,
+  });
+}
+
+export async function clearSessionCookie(): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.set(AUTH_COOKIE_NAME, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 0,
+  });
+}
+
+export async function getCurrentUser(): Promise<PublicUserProfile | null> {
+  const cookieStore = await cookies();
+  const sessionCookie = cookieStore.get(AUTH_COOKIE_NAME);
+  if (!sessionCookie?.value) {
+    return null;
+  }
+
+  const sessionPayload = await verifySessionToken(sessionCookie.value);
+  if (!sessionPayload) {
+    return null;
+  }
+
+  const userRecord = await findUserById(sessionPayload.sub);
+  if (!userRecord) {
+    return null;
+  }
+
+  const founderRank = userRecord.isEarlyMember
+    ? await getFounderRankByUserId(userRecord.id)
+    : null;
+
+  return toPublicUserProfile(userRecord, founderRank);
+}

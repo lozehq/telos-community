@@ -1,0 +1,223 @@
+{
+  "openai": {
+    "id": "openai",
+    "title": "OpenAI",
+    "hex": "10A37F",
+    "path": "/brand/ai-logos/openai.svg",
+    "source": "lobehub-icons",
+    "fileName": "openai.svg"
+  },
+  "anthropic": {
+    "id": "anthropic",
+    "title": "Anthropic",
+    "hex": "D4A27F",
+    "path": "/brand/ai-logos/anthropic.svg",
+    "source": "lobehub-icons",
+    "fileName": "claude-color.svg"
+  },
+  "google": {
+    "id": "google",
+    "title": "Google Gemini",
+    "hex": "8E75B2",
+    "path": "/brand/ai-logos/google.svg",
+    "source": "lobehub-icons",
+    "fileName": "gemini-color.svg"
+  },
+  "meta": {
+    "id": "meta",
+    "title": "Meta Llama",
+    "hex": "0668E1",
+    "path": "/brand/ai-logos/meta.svg",
+    "source": "lobehub-icons",
+    "fileName": "meta-color.svg"
+  },
+  "xai": {
+    "id": "xai",
+    "title": "xAI Grok",
+    "hex": "000000",
+    "path": "/brand/ai-logos/xai.svg",
+    "source": "lobehub-icons",
+    "fileName": "xai.svg"
+  },
+  "nvidia": {
+    "id": "nvidia",
+    "title": "NVIDIA",
+    "hex": "76B900",
+    "path": "/brand/ai-logos/nvidia.svg",
+    "source": "lobehub-icons",
+    "fileName": "nvidia-color.svg"
+  },
+  "deepseek": {
+    "id": "deepseek",
+    "title": "DeepSeek",
+    "hex": "4D6BFE",
+    "path": "/brand/ai-logos/deepseek.svg",
+    "source": "lobehub-icons",
+    "fileName": "deepseek-color.svg"
+  },
+  "baidu": {
+    "id": "baidu",
+    "title": "百度文心",
+    "hex": "2932E1",
+    "path": "/brand/ai-logos/baidu.svg",
+    "source": "lobehub-icons",
+    "fileName": "wenxin-color.svg"
+  },
+  "alibaba": {
+    "id": "alibaba",
+    "title": "通义千问",
+    "hex": "615CED",
+    "path": "/brand/ai-logos/alibaba.svg",
+    "source": "lobehub-icons",
+    "fileName": "qwen-color.svg"
+  },
+  "bytedance": {
+    "id": "bytedance",
+    "title": "豆包 Seed",
+    "hex": "3C8CFF",
+    "path": "/brand/ai-logos/bytedance.svg",
+    "source": "lobehub-icons",
+    "fileName": "doubao-color.svg"
+  },
+  "moonshot": {
+    "id": "moonshot",
+    "title": "Kimi",
+    "hex": "1A1A2E",
+    "path": "/brand/ai-logos/moonshot.svg",
+    "source": "lobehub-icons",
+    "fileName": "kimi-color.svg"
+  },
+  "zhipu": {
+    "id": "zhipu",
+    "title": "智谱 GLM",
+    "hex": "0F62FE",
+    "path": "/brand/ai-logos/zhipu.svg",
+    "source": "lobehub-icons",
+    "fileName": "zhipu-color.svg"
+  },
+  "minimax": {
+    "id": "minimax",
+    "title": "MiniMax",
+    "hex": "F0C14A",
+    "path": "/brand/ai-logos/minimax.svg",
+    "source": "lobehub-icons",
+    "fileName": "minimax-color.svg"
+  },
+  "stepfun": {
+    "id": "stepfun",
+    "title": "阶跃星辰",
+    "hex": "0057FF",
+    "path": "/brand/ai-logos/stepfun.svg",
+    "source": "lobehub-icons",
+    "fileName": "stepfun-color.svg"
+  },
+  "yi": {
+    "id": "yi",
+    "title": "零一万物",
+    "hex": "0033FF",
+    "path": "/brand/ai-logos/yi.svg",
+    "source": "lobehub-icons",
+    "fileName": "yi-color.svg"
+  },
+  "baichuan": {
+    "id": "baichuan",
+    "title": "百川智能",
+    "hex": "FF6A00",
+    "path": "/brand/ai-logos/baichuan.svg",
+    "source": "lobehub-icons",
+    "fileName": "baichuan-color.svg"
+  },
+  "tencent": {
+    "id": "tencent",
+    "title": "腾讯混元",
+    "hex": "0052D9",
+    "path": "/brand/ai-logos/tencent.svg",
+    "source": "lobehub-icons",
+    "fileName": "hunyuan-color.svg"
+  },
+  "iflytek": {
+    "id": "iflytek",
+    "title": "讯飞星火",
+    "hex": "1E88E5",
+    "path": "/brand/ai-logos/iflytek.svg",
+    "source": "lobehub-icons",
+    "fileName": "spark-color.svg"
+  },
+  "huawei": {
+    "id": "huawei",
+    "title": "华为盘古",
+    "hex": "CF0A2C",
+    "path": "/brand/ai-logos/huawei.svg",
+    "source": "lobehub-icons",
+    "fileName": "huawei-color.svg"
+  },
+  "internlm": {
+    "id": "internlm",
+    "title": "书生·浦语",
+    "hex": "1B64F2",
+    "path": "/brand/ai-logos/internlm.svg",
+    "source": "lobehub-icons",
+    "fileName": "internlm-color.svg"
+  },
+  "mistral": {
+    "id": "mistral",
+    "title": "Mistral",
+    "hex": "FA520F",
+    "path": "/brand/ai-logos/mistral.svg",
+    "source": "lobehub-icons",
+    "fileName": "mistral-color.svg"
+  },
+  "stability": {
+    "id": "stability",
+    "title": "Stability AI",
+    "hex": "9B5DE5",
+    "path": "/brand/ai-logos/stability.svg",
+    "source": "lobehub-icons",
+    "fileName": "stability-color.svg"
+  },
+  "cohere": {
+    "id": "cohere",
+    "title": "Cohere",
+    "hex": "39594D",
+    "path": "/brand/ai-logos/cohere.svg",
+    "source": "lobehub-icons",
+    "fileName": "cohere-color.svg"
+  },
+  "deepmind": {
+    "id": "deepmind",
+    "title": "DeepMind",
+    "hex": "4285F4",
+    "path": "/brand/ai-logos/deepmind.svg",
+    "source": "lobehub-icons",
+    "fileName": "deepmind-color.svg"
+  },
+  "ai21": {
+    "id": "ai21",
+    "title": "AI21",
+    "hex": "111827",
+    "path": "/brand/ai-logos/ai21.svg",
+    "source": "lobehub-icons",
+    "fileName": "ai21.svg"
+  },
+  "naver": {
+    "id": "naver",
+    "title": "Naver",
+    "hex": "03C75A",
+    "path": "/brand/ai-logos/naver.svg",
+    "source": "fallback"
+  },
+  "g42": {
+    "id": "g42",
+    "title": "G42 Falcon",
+    "hex": "0B1F3A",
+    "path": "/brand/ai-logos/g42.svg",
+    "source": "fallback"
+  },
+  "sakana": {
+    "id": "sakana",
+    "title": "Sakana AI",
+    "hex": "0EA5E9",
+    "path": "/brand/ai-logos/sakana.svg",
+    "source": "fallback"
+  }
+}

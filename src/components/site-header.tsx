@@ -1,0 +1,440 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import {
+  CodeIcon,
+  GlobeIcon,
+  LayersIcon,
+  UserPlusIcon,
+  Users,
+  Star,
+  FileText,
+  Shield,
+  RotateCcw,
+  Handshake,
+  Leaf,
+  HelpCircle,
+  DollarSign,
+  BarChart,
+  PlugIcon,
+  MenuIcon,
+  XIcon,
+} from "lucide-react";
+import {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetTrigger,
+} from "@/components/ui/sheet";
+import { Button } from "@/components/ui/button";
+import {
+  NavigationMenu,
+  NavigationMenuContent,
+  NavigationMenuList,
+  NavigationMenuItem,
+  NavigationMenuTrigger,
+  NavigationMenuLink,
+  type NavItemType,
+  NavGridCard,
+  NavSmallItem,
+  NavLargeItem,
+  NavItemMobile,
+} from "@/components/ui/navigation-menu";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
+import { EarlyMemberBadge } from "@/components/early-member-badge";
+import { TelosLogo } from "@/components/telos-logo";
+import type { PublicUserProfile } from "@/lib/user-store";
+
+export const productLinks: NavItemType[] = [
+  {
+    title: "模型广场",
+    href: "#models",
+    description: "发现并对比主流大模型与开源能力",
+    icon: GlobeIcon,
+  },
+  {
+    title: "应用部署",
+    href: "#deploy",
+    description: "一键部署推理服务，弹性扩缩容",
+    icon: LayersIcon,
+  },
+  {
+    title: "团队协作",
+    href: "#collaboration",
+    description: "项目、提示词与评测结果共享协作",
+    icon: UserPlusIcon,
+  },
+  {
+    title: "数据分析",
+    href: "#analytics",
+    icon: BarChart,
+  },
+  {
+    title: "插件集成",
+    href: "#integrations",
+    icon: PlugIcon,
+  },
+  {
+    title: "作品商城",
+    href: "#marketplace",
+    icon: DollarSign,
+  },
+  {
+    title: "安全合规",
+    href: "#security",
+    icon: Shield,
+  },
+  {
+    title: "开放 API",
+    href: "#api",
+    icon: CodeIcon,
+  },
+];
+
+export const companyLinks: NavItemType[] = [
+  {
+    title: "关于我们",
+    href: "/about",
+    description: "了解 Telos 的愿景与团队",
+    icon: Users,
+  },
+  {
+    title: "用户故事",
+    href: "#stories",
+    description: "看看创作者如何用 AI 做出成果",
+    icon: Star,
+  },
+  {
+    title: "服务条款",
+    href: "#terms",
+    description: "了解平台使用规则与约定",
+    icon: FileText,
+  },
+  {
+    title: "隐私政策",
+    href: "#privacy",
+    description: "我们如何保护你的数据与隐私",
+    icon: Shield,
+  },
+  {
+    title: "退款说明",
+    href: "#refund",
+    description: "订阅与付费相关退订规则",
+    icon: RotateCcw,
+  },
+  {
+    title: "合作伙伴",
+    href: "#partnerships",
+    icon: Handshake,
+    description: "携手共建 AI 生态",
+  },
+  {
+    title: "博客",
+    href: "#blog",
+    icon: Leaf,
+    description: "教程、洞察与产品动态",
+  },
+  {
+    title: "帮助中心",
+    href: "#help",
+    icon: HelpCircle,
+    description: "常见问题与使用指南",
+  },
+];
+
+type SiteHeaderProps = {
+  currentUser?: PublicUserProfile | null;
+};
+
+export default function SiteHeader({ currentUser = null }: SiteHeaderProps) {
+  const router = useRouter();
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const founderRank = currentUser?.founderRank ?? null;
+
+  async function handleLogout() {
+    setIsLoggingOut(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+      router.push("/");
+      router.refresh();
+    } finally {
+      setIsLoggingOut(false);
+    }
+  }
+
+  return (
+    <header className="site-header sticky top-0 z-50 w-full border-b border-neutral-200 bg-white">
+      <div className="site-header-inner mx-auto flex h-14 w-full max-w-6xl items-center px-4 sm:px-6">
+        <Link href="/" className="site-logo flex items-center gap-2">
+          <TelosLogo size={28} priority />
+          <span className="font-mono text-lg font-bold text-neutral-900">
+            Telos 社区
+          </span>
+        </Link>
+
+        <nav className="site-desktop-nav flex flex-1 items-center justify-center">
+          <DesktopMenu />
+        </nav>
+
+        <div className="site-actions ml-auto flex items-center gap-2">
+          {currentUser ? (
+            <>
+              <Link
+                href="/account"
+                className="hidden items-center gap-2 rounded-md px-2 py-1 text-sm text-neutral-700 hover:bg-neutral-50 sm:flex"
+              >
+                <span className="max-w-[8rem] truncate font-medium">
+                  {currentUser.displayName}
+                </span>
+                {currentUser.isEarlyMember && founderRank ? (
+                  <EarlyMemberBadge size="xs" founderRank={founderRank} />
+                ) : null}
+              </Link>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleLogout}
+                disabled={isLoggingOut}
+              >
+                {isLoggingOut ? "退出中…" : "退出"}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button asChild variant="ghost" className="hidden sm:inline-flex">
+                <Link href="/login">登录</Link>
+              </Button>
+              <Button asChild>
+                <Link href="/register">Join as Founder</Link>
+              </Button>
+            </>
+          )}
+          <div className="site-mobile-trigger">
+            <MobileNav
+              currentUser={currentUser}
+              founderRank={founderRank}
+              onLogout={handleLogout}
+            />
+          </div>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function DesktopMenu() {
+  return (
+    <NavigationMenu>
+      <NavigationMenuList>
+        <NavigationMenuItem>
+          <NavigationMenuTrigger>产品</NavigationMenuTrigger>
+          <NavigationMenuContent>
+            <div className="grid w-full md:w-4xl md:grid-cols-[1fr_.30fr]">
+              <ul className="grid grow gap-4 p-4 md:grid-cols-3 md:border-r">
+                {productLinks.slice(0, 3).map((link) => (
+                  <li key={link.href}>
+                    <NavGridCard link={link} />
+                  </li>
+                ))}
+              </ul>
+              <ul className="space-y-1 p-4">
+                {productLinks.slice(3).map((link) => (
+                  <li key={link.href}>
+                    <NavSmallItem
+                      item={link}
+                      href={link.href}
+                      className="gap-x-1"
+                    />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </NavigationMenuContent>
+        </NavigationMenuItem>
+        <NavigationMenuItem>
+          <NavigationMenuTrigger>社区</NavigationMenuTrigger>
+          <NavigationMenuContent>
+            <div className="grid w-full md:w-4xl md:grid-cols-[1fr_.40fr]">
+              <ul className="grid grow grid-cols-2 gap-4 p-4 md:border-r">
+                {companyLinks.slice(0, 2).map((link) => (
+                  <li key={link.href}>
+                    <NavGridCard link={link} className="min-h-36" />
+                  </li>
+                ))}
+                <div className="col-span-2 grid grid-cols-3 gap-x-4">
+                  {companyLinks.slice(2, 5).map((link) => (
+                    <li key={link.href}>
+                      <NavLargeItem href={link.href} link={link} />
+                    </li>
+                  ))}
+                </div>
+              </ul>
+              <ul className="space-y-2 p-4">
+                {companyLinks.slice(5, 10).map((link) => (
+                  <li key={link.href}>
+                    <NavLargeItem href={link.href} link={link} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </NavigationMenuContent>
+        </NavigationMenuItem>
+        <NavigationMenuItem>
+          <NavigationMenuLink className="cursor-pointer" href="/about">
+            关于我们
+          </NavigationMenuLink>
+        </NavigationMenuItem>
+      </NavigationMenuList>
+    </NavigationMenu>
+  );
+}
+
+function MobileNav({
+  currentUser,
+  founderRank,
+  onLogout,
+}: {
+  currentUser: PublicUserProfile | null;
+  founderRank: number | null;
+  onLogout: () => void;
+}) {
+  const sections = [
+    {
+      id: "product",
+      name: "产品",
+      list: productLinks,
+    },
+    {
+      id: "company",
+      name: "社区",
+      list: companyLinks,
+    },
+  ];
+
+  return (
+    <Sheet>
+      <SheetTrigger asChild>
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="rounded-full"
+          aria-label="打开菜单"
+        >
+          <MenuIcon className="size-5" />
+        </Button>
+      </SheetTrigger>
+      <SheetContent
+        className="bg-background/95 supports-[backdrop-filter]:bg-background/80 w-full gap-0 backdrop-blur-lg"
+        showClose={false}
+      >
+        <div className="flex h-14 items-center justify-between border-b px-4">
+          <div className="flex items-center gap-2">
+            <TelosLogo size={24} />
+            <span className="font-mono font-bold">Telos 社区</span>
+          </div>
+          <SheetClose asChild>
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="rounded-full"
+              aria-label="关闭菜单"
+            >
+              <XIcon className="size-5" />
+            </Button>
+          </SheetClose>
+        </div>
+        <div className="grid gap-y-2 overflow-y-auto px-4 pt-5 pb-12">
+          {currentUser ? (
+            <div className="mb-3 rounded-lg border border-neutral-200 bg-neutral-50 p-3">
+              <p className="font-medium text-neutral-900">
+                {currentUser.displayName}
+              </p>
+              <p className="mt-1 text-xs text-neutral-500">{currentUser.email}</p>
+              {currentUser.isEarlyMember && founderRank ? (
+                <EarlyMemberBadge
+                  size="xs"
+                  founderRank={founderRank}
+                  className="mt-2"
+                />
+              ) : null}
+            </div>
+          ) : null}
+
+          <Accordion type="single" collapsible>
+            {sections.map((section) => (
+              <AccordionItem key={section.id} value={section.id}>
+                <AccordionTrigger className="hover:no-underline">
+                  {section.name}
+                </AccordionTrigger>
+                <AccordionContent className="space-y-1">
+                  <ul className="grid gap-1">
+                    {section.list.map((link) => (
+                      <li key={link.href}>
+                        <SheetClose asChild>
+                          <NavItemMobile item={link} href={link.href} />
+                        </SheetClose>
+                      </li>
+                    ))}
+                  </ul>
+                </AccordionContent>
+              </AccordionItem>
+            ))}
+          </Accordion>
+
+          <SheetClose asChild>
+            <a
+              href="/about"
+              className="rounded-sm px-2 py-3 text-sm font-medium hover:bg-accent"
+            >
+              关于我们
+            </a>
+          </SheetClose>
+
+          {currentUser ? (
+            <>
+              <SheetClose asChild>
+                <Link
+                  href="/account"
+                  className="rounded-sm px-2 py-3 text-sm font-medium hover:bg-accent"
+                >
+                  个人中心
+                </Link>
+              </SheetClose>
+              <Button type="button" variant="outline" onClick={onLogout}>
+                退出登录
+              </Button>
+            </>
+          ) : (
+            <>
+              <SheetClose asChild>
+                <Link
+                  href="/login"
+                  className="rounded-sm px-2 py-3 text-sm font-medium hover:bg-accent"
+                >
+                  登录
+                </Link>
+              </SheetClose>
+              <SheetClose asChild>
+                <Link
+                  href="/register"
+                  className="rounded-sm px-2 py-3 text-sm font-medium hover:bg-accent"
+                >
+                  Join as Founder
+                </Link>
+              </SheetClose>
+            </>
+          )}
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}

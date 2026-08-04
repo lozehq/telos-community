@@ -1,26 +1,146 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 
 :root {
   --background: #ffffff;
   --foreground: #171717;
+  --card: #ffffff;
+  --card-foreground: #171717;
+  --popover: #ffffff;
+  --popover-foreground: #171717;
+  --primary: #171717;
+  --primary-foreground: #fafafa;
+  --secondary: #f5f5f5;
+  --secondary-foreground: #171717;
+  --muted: #f5f5f5;
+  --muted-foreground: #737373;
+  --accent: #f5f5f5;
+  --accent-foreground: #171717;
+  --destructive: #ef4444;
+  --destructive-foreground: #fafafa;
+  --border: #e5e5e5;
+  --input: #e5e5e5;
+  --ring: #a3a3a3;
+  --radius: 0.5rem;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-display: var(--font-outfit);
+  --animate-accordion-down: accordion-down 0.2s ease-out;
+  --animate-accordion-up: accordion-up 0.2s ease-out;
+
+  /* taped footer 配色令牌 */
+  --color-neutral: #222222;
+  --color-neutral-content: #ffffff;
+  --color-base-100: #f0f0f0;
+  --color-base-200: #ffffff;
+  --color-base-300: #f2f2f2;
+  --color-base-content: #0a0a0a;
+  --color-highlight: #454ade;
+  --color-highlight-light: #dadbf8;
+  --color-accent-light: #d9eae3;
+  --color-primary-light: #ffcfe1;
+  --color-secondary-light: #fffce5;
+  --color-info: #3abff8;
+  --color-success: #36d399;
+  --color-warning: #fbbd23;
+  --color-error: #f87272;
+
+  /* 品牌色改用 brand-* 前缀，避免覆盖 shadcn 已在用的 primary/secondary/accent/muted */
+  --color-brand-primary: #ff0f67;
+  --color-brand-primary-content: #ffffff;
+  --color-brand-secondary: #fff07c;
+  --color-brand-secondary-content: #0a0a0a;
+  --color-brand-accent: #439775;
+  --color-brand-accent-content: #0a0a0a;
+  --color-brand-muted: #777777;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@keyframes accordion-down {
+  from {
+    height: 0;
+  }
+  to {
+    height: var(--radix-accordion-content-height);
   }
 }
 
+@keyframes accordion-up {
+  from {
+    height: var(--radix-accordion-content-height);
+  }
+  to {
+    height: 0;
+  }
+}
+
+html,
 body {
-  background: var(--background);
+  min-height: 100%;
+}
+
+body {
+  background: #ffffff;
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+  margin: 0;
+}
+
+* {
+  border-color: var(--border);
+}
+
+/* 顶栏响应式：用原生 CSS 保证桌面/移动互斥，避免 utility 冲突 */
+.site-desktop-nav {
+  display: none;
+}
+
+.site-mobile-trigger {
+  display: flex;
+}
+
+@media (min-width: 768px) {
+  .site-desktop-nav {
+    display: flex;
+  }
+
+  .site-mobile-trigger {
+    display: none;
+  }
+}
+
+/* World map hero */
+.world-map {
+  min-height: 220px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .world-map .animate-ping {
+    animation: none;
+  }
 }
