@@ -1,0 +1,64 @@
+import { NextResponse } from "next/server";
+import { requireAdminUser } from "@/lib/auth";
+import {
+  getModelConfigs,
+  getUpstreamConfig,
+  getDefaultQuotaCredits,
+  setModelConfigs,
+  setUpstreamConfig,
+  setDefaultQuotaCredits,
+} from "@/lib/api-config-store";
+import type { ModelConfig } from "@/data/api-models";
+
+export const runtime = "nodejs";
+
+/**
+ * GET  -> current upstream config + model catalog + default quota (admin only)
+ * POST -> save any subset of { upstream, models, defaultQuota }
+ */
+export async function GET() {
+  const admin = await requireAdminUser();
+  if (!admin) {
+    return NextResponse.json({ error: "无权限" }, { status: 403 });
+  }
+
+  const [upstream, models, defaultQuota] = await Promise.all([
+    getUpstreamConfig(),
+    getModelConfigs(),
+    getDefaultQuotaCredits(),
+  ]);
+
+  return NextResponse.json({ upstream, models, defaultQuota });
+}
+
+export async function POST(request: Request) {
+  const admin = await requireAdminUser();
+  if (!admin) {
+    return NextResponse.json({ error: "无权限" }, { status: 403 });
+  }
+
+  const body = (await request.json().catch(() => ({}))) as {
+    upstream?: { baseUrl?: string; apiKey?: string };
+    models?: ModelConfig[];
+    defaultQuota?: number;
+  };
+
+  try {
+    if (body.upstream) {
+      await setUpstreamConfig({
+        baseUrl: body.upstream.baseUrl ?? "",
+        apiKey: body.upstream.apiKey ?? "",
+      });
+    }
+    if (Array.isArray(body.models)) {
+      await setModelConfigs(body.models);
+    }
+    if (typeof body.defaultQuota === "number") {
+      await setDefaultQuotaCredits(body.defaultQuota);
+    }
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    console.error("[admin/api-config] POST failed", error);
+    return NextResponse.json({ error: "保存失败" }, { status: 500 });
+  }
+}

@@ -1,14 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
+type RegisterApiResponse = {
+  error?: string;
+  message?: string;
+  user?: {
+    id: string;
+    email: string;
+    isAdmin?: boolean;
+  };
+};
+
 export function RegisterForm() {
-  const router = useRouter();
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -26,23 +34,42 @@ export function RegisterForm() {
       const response = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ displayName, email, password }),
+        credentials: "same-origin",
+        body: JSON.stringify({
+          displayName: displayName.trim(),
+          email: email.trim(),
+          password,
+        }),
       });
-      const responseData = (await response.json()) as {
-        error?: string;
-        message?: string;
-      };
+
+      let responseData: RegisterApiResponse = {};
+      try {
+        responseData = (await response.json()) as RegisterApiResponse;
+      } catch {
+        if (!response.ok) {
+          setErrorMessage(`注册失败（${response.status}）`);
+          return;
+        }
+      }
 
       if (!response.ok) {
-        setErrorMessage(responseData.error ?? "注册失败");
+        if (response.status === 409) {
+          setErrorMessage(responseData.error ?? "该邮箱已注册，请直接登录");
+          return;
+        }
+        setErrorMessage(responseData.error ?? `注册失败（${response.status}）`);
         return;
       }
 
-      setSuccessMessage(responseData.message ?? "注册成功");
-      router.push("/account");
-      router.refresh();
-    } catch {
-      setErrorMessage("网络异常，请稍后重试");
+      setSuccessMessage(responseData.message ?? "注册成功，正在跳转…");
+      window.location.assign("/account");
+    } catch (error) {
+      console.error("register form failed", error);
+      setErrorMessage(
+        error instanceof TypeError
+          ? "无法连接服务器，请确认本地服务已启动后重试"
+          : "注册失败，请稍后重试",
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -101,7 +128,19 @@ export function RegisterForm() {
       </div>
 
       {errorMessage ? (
-        <p className="text-sm text-red-600">{errorMessage}</p>
+        <div className="space-y-1">
+          <p className="text-sm text-red-600">{errorMessage}</p>
+          {errorMessage.includes("已注册") ? (
+            <p className="text-sm text-neutral-500">
+              <Link
+                href="/login"
+                className="font-medium text-neutral-900 underline"
+              >
+                去登录
+              </Link>
+            </p>
+          ) : null}
+        </div>
       ) : null}
       {successMessage ? (
         <p className="text-sm text-emerald-600">{successMessage}</p>

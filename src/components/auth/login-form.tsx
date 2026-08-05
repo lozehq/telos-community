@@ -1,14 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
+type LoginApiResponse = {
+  error?: string;
+  message?: string;
+  user?: {
+    isAdmin?: boolean;
+  };
+};
+
 export function LoginForm() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
@@ -23,30 +29,45 @@ export function LoginForm() {
       const response = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        credentials: "same-origin",
+        body: JSON.stringify({
+          email: email.trim(),
+          password,
+        }),
       });
-      const responseData = (await response.json()) as {
-        error?: string;
-        user?: { isAdmin?: boolean };
-      };
+
+      let responseData: LoginApiResponse = {};
+      try {
+        responseData = (await response.json()) as LoginApiResponse;
+      } catch {
+        if (!response.ok) {
+          setErrorMessage(`登录失败（${response.status}）`);
+          return;
+        }
+      }
 
       if (!response.ok) {
-        setErrorMessage(responseData.error ?? "登录失败");
+        setErrorMessage(responseData.error ?? `登录失败（${response.status}）`);
         return;
       }
 
       const searchParams = new URLSearchParams(window.location.search);
       const nextPath = searchParams.get("next");
+      let destination = "/account";
       if (nextPath && nextPath.startsWith("/")) {
-        router.push(nextPath);
+        destination = nextPath;
       } else if (responseData.user?.isAdmin) {
-        router.push("/admin");
-      } else {
-        router.push("/account");
+        destination = "/admin";
       }
-      router.refresh();
-    } catch {
-      setErrorMessage("网络异常，请稍后重试");
+
+      window.location.assign(destination);
+    } catch (error) {
+      console.error("login form failed", error);
+      setErrorMessage(
+        error instanceof TypeError
+          ? "无法连接服务器，请确认本地服务已启动后重试"
+          : "登录失败，请稍后重试",
+      );
     } finally {
       setIsSubmitting(false);
     }

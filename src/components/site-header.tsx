@@ -292,6 +292,11 @@ function DesktopMenu() {
           </NavigationMenuContent>
         </NavigationMenuItem>
         <NavigationMenuItem>
+          <NavigationMenuLink className="cursor-pointer" href="/models">
+            模型广场
+          </NavigationMenuLink>
+        </NavigationMenuItem>
+        <NavigationMenuItem>
           <NavigationMenuLink className="cursor-pointer" href="/about">
             关于我们
           </NavigationMenuLink>
@@ -402,6 +407,15 @@ function MobileNav({
             >
               关于我们
             </a>
+          </SheetClose>
+
+          <SheetClose asChild>
+            <Link
+              href="/models"
+              className="rounded-sm px-2 py-3 text-sm font-medium hover:bg-accent"
+            >
+              模型广场
+            </Link>
           </SheetClose>
 
           {currentUser ? (

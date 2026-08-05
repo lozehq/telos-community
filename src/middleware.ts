@@ -10,8 +10,8 @@ const SKIP_PREFIXES = [
 ];
 
 function shouldTrackPath(pathname: string): boolean {
-  if (pathname.startsWith("/api/") && !pathname.startsWith("/api/auth/")) {
-    // skip most APIs; still track page navigations only
+  // Never track API traffic; auth must not compete with analytics ingest.
+  if (pathname.startsWith("/api/")) {
     return false;
   }
   return !SKIP_PREFIXES.some((prefix) => pathname.startsWith(prefix));
@@ -74,6 +74,10 @@ export function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    /*
+     * Match page routes only. Exclude API + static assets so auth/register
+     * never waits on analytics middleware side-effects.
+     */
+    "/((?!api|_next/static|_next/image|favicon.ico|brand/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };
