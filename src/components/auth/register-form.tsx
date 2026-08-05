@@ -96,8 +96,8 @@ export function RegisterForm() {
 
       <div className="rounded-lg border border-violet-100 bg-violet-50 px-3 py-2 text-sm text-violet-800">
         当前处于早期开放期：现在注册将按注册顺序获得
-        <span className="font-semibold"> No.N Founder </span>
-        徽章。
+        <span className="font-semibold">「第 N 位创始成员」</span>
+        身份标识。
       </div>
 
       {errorMessage ? (
@@ -108,7 +108,7 @@ export function RegisterForm() {
       ) : null}
 
       <Button type="submit" className="w-full" disabled={isSubmitting}>
-        {isSubmitting ? "注册中…" : "Join as Founder"}
+        {isSubmitting ? "注册中…" : "成为创始成员"}
       </Button>
 
       <p className="text-center text-sm text-neutral-500">

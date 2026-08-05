@@ -250,7 +250,7 @@ export async function getCommunityStats(): Promise<CommunityStatView[]> {
   return [
     {
       id: "stat-members",
-      label: "Founders",
+      label: "创始成员",
       value: String(earlyMemberCount),
       hint: totalUserCount > 0 ? `注册 ${totalUserCount}` : "共建中",
     },

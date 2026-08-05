@@ -199,7 +199,7 @@ export default function SiteHeader({ currentUser = null }: SiteHeaderProps) {
               </Link>
               {currentUser.isAdmin ? (
                 <Button asChild variant="outline" className="hidden sm:inline-flex">
-                  <Link href="/admin">Admin</Link>
+                  <Link href="/admin">管理后台</Link>
                 </Button>
               ) : null}
               <Button
@@ -217,7 +217,7 @@ export default function SiteHeader({ currentUser = null }: SiteHeaderProps) {
                 <Link href="/login">登录</Link>
               </Button>
               <Button asChild>
-                <Link href="/register">Join as Founder</Link>
+                <Link href="/register">成为创始成员</Link>
               </Button>
             </>
           )}
@@ -420,7 +420,7 @@ function MobileNav({
                     href="/admin"
                     className="rounded-sm px-2 py-3 text-sm font-medium hover:bg-accent"
                   >
-                    Admin 后台
+                    管理后台
                   </Link>
                 </SheetClose>
               ) : null}
@@ -443,7 +443,7 @@ function MobileNav({
                   href="/register"
                   className="rounded-sm px-2 py-3 text-sm font-medium hover:bg-accent"
                 >
-                  Join as Founder
+                  成为创始成员
                 </Link>
               </SheetClose>
             </>

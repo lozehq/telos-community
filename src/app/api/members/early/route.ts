@@ -19,7 +19,7 @@ export async function GET(request: Request) {
   } catch (error) {
     console.error("list early members failed", error);
     return NextResponse.json(
-      { error: "获取 Founder 列表失败" },
+      { error: "获取创始成员列表失败" },
       { status: 500 },
     );
   }

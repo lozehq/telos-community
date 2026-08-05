@@ -47,7 +47,7 @@ export default async function AdminDashboardPage() {
           value={stats.totalUsers}
           hint={`近 7 日 +${stats.newUsersLast7Days}`}
         />
-        <StatCard label="Founders" value={stats.earlyMembers} />
+        <StatCard label="创始成员" value={stats.earlyMembers} />
         <StatCard
           label="帖子"
           value={stats.totalPosts}

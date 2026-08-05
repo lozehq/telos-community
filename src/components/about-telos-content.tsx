@@ -68,7 +68,7 @@ export function AboutTelosContent() {
             className="mx-auto mb-10 block size-[160px] rounded-[20px] object-cover shadow-[0_24px_70px_rgba(0,0,0,0.18)] sm:size-[200px]"
           />
           <p className="mb-4 text-sm tracking-[0.18em] text-neutral-500 uppercase">
-            关于我们 · ABOUT TELOS
+            关于我们
           </p>
           <h1 className="text-[clamp(2rem,5vw,3.4rem)] font-extrabold leading-[1.15] tracking-tight text-neutral-950">
             一切智能，以人为终点
@@ -186,7 +186,7 @@ export function AboutTelosContent() {
               href="/register"
               className="inline-flex h-11 items-center justify-center rounded-md bg-neutral-900 px-5 text-sm font-medium text-white transition hover:bg-neutral-800"
             >
-              Join as Founder
+              成为创始成员
             </Link>
           </div>
         </div>

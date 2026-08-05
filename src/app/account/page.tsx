@@ -7,8 +7,8 @@ import { getCurrentUser } from "@/lib/auth";
 import { formatFounderBadgeTitle } from "@/lib/founder-badge";
 
 export const metadata: Metadata = {
-  title: "Account · Telos",
-  description: "View your community identity and founder badge",
+  title: "个人中心 · Telos",
+  description: "查看你的社区身份与创始成员标识",
 };
 
 export default async function AccountPage() {
@@ -24,14 +24,13 @@ export default async function AccountPage() {
           <section className="space-y-8">
             <div className="space-y-3">
               <p className="text-sm tracking-[0.16em] text-neutral-400">
-                ACCOUNT
+                个人中心
               </p>
               <h1 className="text-3xl font-semibold tracking-tight text-neutral-900 sm:text-4xl">
-                Account
+                账号
               </h1>
               <p className="max-w-xl text-base leading-7 text-neutral-500">
-                Browsing does not require login. After signing in, you can view
-                your display name, email, and founder badge here.
+                浏览无需登录。登录后可在此查看昵称、邮箱与创始成员身份。
               </p>
             </div>
 
@@ -40,19 +39,19 @@ export default async function AccountPage() {
                 href="/"
                 className="font-medium text-neutral-900 underline-offset-4 hover:underline"
               >
-                Continue browsing
+                继续浏览
               </Link>
               <Link
                 href="/login"
                 className="font-medium text-neutral-500 underline-offset-4 hover:text-neutral-900 hover:underline"
               >
-                Log in
+                登录
               </Link>
               <Link
                 href="/register"
                 className="font-medium text-neutral-900 underline-offset-4 hover:underline"
               >
-                Join as Founder
+                成为创始成员
               </Link>
             </div>
           </section>
@@ -60,7 +59,7 @@ export default async function AccountPage() {
           <section className="space-y-12">
             <div className="space-y-4">
               <p className="text-sm tracking-[0.16em] text-neutral-400">
-                ACCOUNT
+                个人中心
               </p>
               <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
                 <h1 className="text-3xl font-semibold tracking-tight text-neutral-900 sm:text-4xl">
@@ -75,25 +74,26 @@ export default async function AccountPage() {
 
             <div className="grid gap-10 sm:grid-cols-2">
               <div className="space-y-2">
-                <p className="text-sm text-neutral-400">Community badge</p>
+                <p className="text-sm text-neutral-400">社区身份</p>
                 <p className="text-lg font-medium text-neutral-900">
                   {currentUser.isEarlyMember && founderRank
                     ? formatFounderBadgeTitle(founderRank)
-                    : "Member"}
+                    : "普通成员"}
                 </p>
               </div>
               <div className="space-y-2">
-                <p className="text-sm text-neutral-400">Joined</p>
+                <p className="text-sm text-neutral-400">加入时间</p>
                 <p className="text-lg font-medium text-neutral-900">
-                  {new Date(currentUser.createdAt).toLocaleString("en-US")}
+                  {new Date(currentUser.createdAt).toLocaleString("zh-CN")}
                 </p>
               </div>
             </div>
 
             {currentUser.isEarlyMember && founderRank ? (
               <p className="max-w-xl text-base leading-7 text-neutral-500">
-                Thank you for joining Telos early. Your{" "}
-                {formatFounderBadgeTitle(founderRank)} badge is permanent.
+                感谢你早期加入 Telos。你的
+                {formatFounderBadgeTitle(founderRank)}
+                身份将长期保留。
               </p>
             ) : null}
 
@@ -102,13 +102,13 @@ export default async function AccountPage() {
                 href="/"
                 className="font-medium text-neutral-900 underline-offset-4 hover:underline"
               >
-                Back to home
+                返回首页
               </Link>
               <Link
                 href="/about"
                 className="font-medium text-neutral-500 underline-offset-4 hover:text-neutral-900 hover:underline"
               >
-                About us
+                关于我们
               </Link>
             </div>
           </section>

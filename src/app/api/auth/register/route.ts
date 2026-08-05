@@ -53,8 +53,8 @@ export async function POST(request: Request) {
     return NextResponse.json({
       user: publicProfile,
       message: isEarlyMember && founderRank
-        ? `Registration successful. You are No.${founderRank} Founder.`
-        : "Registration successful.",
+        ? `注册成功。你是第 ${founderRank} 位创始成员。`
+        : "注册成功。",
     });
   } catch (error) {
     console.error("register failed", error);

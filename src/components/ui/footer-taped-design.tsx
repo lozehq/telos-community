@@ -81,7 +81,7 @@ const PRODUCT_LINKS: FooterLinkItem[] = [
   { label: "模型广场", href: "/#models" },
   { label: "社区动态", href: "/#feed" },
   { label: "精选作品", href: "/#works" },
-  { label: "Founders", href: "/#early-members" },
+  { label: "创始成员", href: "/#early-members" },
   { label: "开放 API", href: "/#api" },
   { label: "安全合规", href: "/#security" },
   { label: "插件集成", href: "/#integrations" },
@@ -91,7 +91,7 @@ const PRODUCT_LINKS: FooterLinkItem[] = [
 const RESOURCE_LINKS: FooterLinkItem[] = [
   { label: "关于我们", href: "/about" },
   { label: "个人中心", href: "/account" },
-  { label: "加入 Founder", href: "/register" },
+  { label: "成为创始成员", href: "/register" },
   { label: "登录", href: "/login" },
   { label: "用户故事", href: "/#stories" },
   { label: "帮助中心", href: "/#help" },
@@ -124,14 +124,14 @@ export function FooterTapedDesign() {
             进入你在互联网上的新家
           </h2>
           <p className="mt-3 max-w-md text-sm leading-6 text-white/75 sm:text-base">
-            发现模型、分享作品、讨论实践。以 Founder 身份共建 Telos。
+            发现模型、分享作品、讨论实践。以创始成员身份共建 Telos。
           </p>
           <Link
             href="/register"
             className="mt-8 inline-flex items-center gap-2.5 rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-[#3D3EE0] shadow-[0_8px_30px_rgba(0,0,0,0.12)] transition hover:bg-white/95 hover:shadow-[0_10px_36px_rgba(0,0,0,0.16)]"
           >
             <TelosLogo size={18} className="rounded-[4px]" />
-            Join as Founder
+            成为创始成员
           </Link>
         </div>
 
@@ -192,8 +192,8 @@ export function FooterTapedDesign() {
 
             {/* PRODUCT */}
             <div>
-              <h3 className="text-[11px] font-semibold tracking-[0.18em] text-white/55 uppercase">
-                Product
+              <h3 className="text-[11px] font-semibold tracking-[0.18em] text-white/55">
+                产品
               </h3>
               <ul className="mt-4 grid grid-cols-1 gap-x-8 gap-y-2.5 sm:grid-cols-2">
                 {PRODUCT_LINKS.map((item) => (
@@ -211,8 +211,8 @@ export function FooterTapedDesign() {
 
             {/* RESOURCES */}
             <div>
-              <h3 className="text-[11px] font-semibold tracking-[0.18em] text-white/55 uppercase">
-                Resources
+              <h3 className="text-[11px] font-semibold tracking-[0.18em] text-white/55">
+                资源
               </h3>
               <ul className="mt-4 grid grid-cols-1 gap-x-8 gap-y-2.5 sm:grid-cols-2">
                 {RESOURCE_LINKS.map((item) => (
@@ -241,7 +241,7 @@ export function FooterTapedDesign() {
               </Link>
               <span className="hidden text-white/35 sm:inline">·</span>
               <span className="tracking-wide text-white/40">
-                THE COMMUNITY OF TELOS
+                Telos 社区
               </span>
             </div>
           </div>

@@ -4,7 +4,7 @@ import { RegisterForm } from "@/components/auth/register-form";
 
 export const metadata: Metadata = {
   title: "注册 · Telos",
-  description: "Join Telos as Founder and get your ranked badge",
+  description: "加入 Telos，成为创始成员并获得按顺序编号的身份标识",
 };
 
 export default function RegisterPage() {
@@ -16,10 +16,10 @@ export default function RegisterPage() {
             Telos
           </Link>
           <h1 className="mt-4 text-2xl font-semibold text-neutral-900">
-            Join as Founder
+            成为创始成员
           </h1>
           <p className="mt-2 text-sm text-neutral-500">
-            现在注册将按顺序获得英文徽章，例如「No.1 Founder」
+            现在注册将按顺序获得身份标识，例如「第 1 位创始成员」
           </p>
         </div>
         <RegisterForm />

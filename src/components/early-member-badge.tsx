@@ -9,14 +9,14 @@ type EarlyMemberBadgeProps = {
   /** 顶栏用 xs，个人中心 / 首页用 sm 或 md */
   size?: "xs" | "sm" | "md";
   /**
-   * 1-based founder rank among early members (by registration order).
-   * Displays as English: "No.1 Founder", "No.2 Founder", ...
+   * 1-based rank among early members (by registration order).
+   * Displays as Chinese: "第 1 位创始成员", "第 2 位创始成员", ...
    */
   founderRank: number;
 };
 
 /**
- * Founder badge: AwardBadge with English "No.N Founder" ranking.
+ * 创始成员徽章：展示「第 N 位创始成员」
  */
 export function EarlyMemberBadge({
   className,

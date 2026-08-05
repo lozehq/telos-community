@@ -106,7 +106,7 @@ export function HomeFeed({ posts, currentUser }: HomeFeedProps) {
                   href="/register"
                   className="mt-3 inline-block text-sm font-medium text-neutral-900 underline"
                 >
-                  Join as Founder
+                  成为创始成员
                 </Link>
               ) : null}
             </div>

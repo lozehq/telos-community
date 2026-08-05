@@ -27,7 +27,7 @@ export default async function AdminUsersPage() {
                 <th className="px-4 py-3 font-medium">用户</th>
                 <th className="px-4 py-3 font-medium">邮箱</th>
                 <th className="px-4 py-3 font-medium">角色</th>
-                <th className="px-4 py-3 font-medium">Founder</th>
+                <th className="px-4 py-3 font-medium">创始成员</th>
                 <th className="px-4 py-3 font-medium">注册时间</th>
               </tr>
             </thead>

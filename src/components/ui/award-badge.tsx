@@ -48,10 +48,10 @@ const minScale = 0.97;
 const backgroundColor = ["#f3e3ac", "#ddd", "#f1cfa6"];
 
 const defaultTitles: Record<AwardBadgeType, string> = {
-  "golden-kitty": "No.1 Founder",
-  "product-of-the-day": "No.1 Founder",
-  "product-of-the-month": "No.1 Founder",
-  "product-of-the-week": "No.1 Founder",
+  "golden-kitty": "第 1 位创始成员",
+  "product-of-the-day": "第 1 位创始成员",
+  "product-of-the-month": "第 1 位创始成员",
+  "product-of-the-week": "第 1 位创始成员",
 };
 
 const sizeClassName: Record<AwardBadgeSize, string> = {
