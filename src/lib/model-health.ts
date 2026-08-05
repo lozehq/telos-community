@@ -18,8 +18,10 @@ export type ModelHealth = {
 
 const HEALTH_KEY = (modelId: string) => `model:health:${modelId}`;
 const HEALTH_TTL_SECONDS = 60 * 60; // stale entries expire after 1h
-const PROBE_TIMEOUT_MS = 12_000;
-const DEGRADED_THRESHOLD_MS = 4_000;
+// Thinking/reasoning models are legitimately slow, so use generous thresholds
+// to avoid false "degraded"/"down" flags.
+const PROBE_TIMEOUT_MS = 20_000;
+const DEGRADED_THRESHOLD_MS = 8_000;
 
 export async function getModelHealth(modelId: string): Promise<ModelHealth> {
   const redis = getRedis();
