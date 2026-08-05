@@ -25,14 +25,25 @@ export function LoginForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
-      const responseData = (await response.json()) as { error?: string };
+      const responseData = (await response.json()) as {
+        error?: string;
+        user?: { isAdmin?: boolean };
+      };
 
       if (!response.ok) {
         setErrorMessage(responseData.error ?? "登录失败");
         return;
       }
 
-      router.push("/account");
+      const searchParams = new URLSearchParams(window.location.search);
+      const nextPath = searchParams.get("next");
+      if (nextPath && nextPath.startsWith("/")) {
+        router.push(nextPath);
+      } else if (responseData.user?.isAdmin) {
+        router.push("/admin");
+      } else {
+        router.push("/account");
+      }
       router.refresh();
     } catch {
       setErrorMessage("网络异常，请稍后重试");

@@ -197,6 +197,11 @@ export default function SiteHeader({ currentUser = null }: SiteHeaderProps) {
                   <EarlyMemberBadge size="xs" founderRank={founderRank} />
                 ) : null}
               </Link>
+              {currentUser.isAdmin ? (
+                <Button asChild variant="outline" className="hidden sm:inline-flex">
+                  <Link href="/admin">Admin</Link>
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 variant="outline"
@@ -409,6 +414,16 @@ function MobileNav({
                   个人中心
                 </Link>
               </SheetClose>
+              {currentUser.isAdmin ? (
+                <SheetClose asChild>
+                  <Link
+                    href="/admin"
+                    className="rounded-sm px-2 py-3 text-sm font-medium hover:bg-accent"
+                  >
+                    Admin 后台
+                  </Link>
+                </SheetClose>
+              ) : null}
               <Button type="button" variant="outline" onClick={onLogout}>
                 退出登录
               </Button>

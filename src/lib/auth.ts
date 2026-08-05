@@ -1,12 +1,11 @@
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
-import type { PublicUserProfile } from "@/lib/user-store";
+import type { PublicUserProfile, UserRole } from "@/lib/user-store";
 import {
   findUserById,
   getFounderRankByUserId,
   toPublicUserProfile,
 } from "@/lib/user-store";
-
 
 export const AUTH_COOKIE_NAME = "telos_session";
 
@@ -17,6 +16,7 @@ type SessionTokenPayload = {
   email: string;
   displayName: string;
   isEarlyMember: boolean;
+  role?: UserRole;
 };
 
 function getAuthSecretKey() {
@@ -45,6 +45,7 @@ export async function createSessionToken(
     email: user.email,
     displayName: user.displayName,
     isEarlyMember: user.isEarlyMember,
+    role: user.role,
   })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(user.id)
@@ -66,11 +67,15 @@ export async function verifySessionToken(
     ) {
       return null;
     }
+    const roleValue = payload.role;
+    const role: UserRole | undefined =
+      roleValue === "admin" || roleValue === "member" ? roleValue : undefined;
     return {
       sub: payload.sub,
       email: payload.email,
       displayName: payload.displayName,
       isEarlyMember: Boolean(payload.isEarlyMember),
+      role,
     };
   } catch {
     return null;
@@ -126,4 +131,12 @@ export async function getCurrentUser(): Promise<PublicUserProfile | null> {
     console.warn("[auth] getCurrentUser failed", error);
     return null;
   }
+}
+
+export async function requireAdminUser(): Promise<PublicUserProfile | null> {
+  const currentUser = await getCurrentUser();
+  if (!currentUser?.isAdmin) {
+    return null;
+  }
+  return currentUser;
 }

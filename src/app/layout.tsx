@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono, Outfit } from "next/font/google";
+import { SiteAnalytics } from "@/components/analytics/site-analytics";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -33,7 +34,10 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} ${outfitDisplay.variable} antialiased`}
       suppressHydrationWarning
     >
-      <body className="min-h-screen bg-white text-neutral-900">{children}</body>
+      <body className="min-h-screen bg-white text-neutral-900">
+        {children}
+        <SiteAnalytics />
+      </body>
     </html>
   );
 }
