@@ -1,11 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Check, Copy, KeyRound, Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatCredits } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
+
+// Mount gate: server + first client render return false, then true after
+// hydration. Lets us read window-only values without a hydration mismatch and
+// without calling setState inside an effect.
+const subscribeToNothing = () => () => {};
+const getMountedClientSnapshot = () => true;
+const getMountedServerSnapshot = () => false;
 
 type ApiKeyRecord = {
   keyId: string;
@@ -35,6 +42,14 @@ export function ApiKeysPanel() {
   const [freshKey, setFreshKey] = useState<string | null>(null);
   const [copiedTarget, setCopiedTarget] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState("");
+
+  // Only read the real origin after hydration; SSR/first render use a placeholder.
+  const isMounted = useSyncExternalStore(
+    subscribeToNothing,
+    getMountedClientSnapshot,
+    getMountedServerSnapshot,
+  );
+  const origin = isMounted ? window.location.origin : "https://<域名>";
 
   async function loadKeys() {
     try {
@@ -114,9 +129,6 @@ export function ApiKeysPanel() {
     quota && quota.limitCredits > 0
       ? Math.min(100, (quota.usedCredits / quota.limitCredits) * 100)
       : 0;
-
-  const origin =
-    typeof window !== "undefined" ? window.location.origin : "https://<域名>";
 
   return (
     <section className="space-y-6">
