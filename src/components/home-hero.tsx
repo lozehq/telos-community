@@ -1,10 +1,8 @@
 "use client";
 
 import { useMemo } from "react";
-import Link from "next/link";
 import type { CommunityStatView } from "@/lib/community";
 import type { PublicUserProfile } from "@/lib/user-store";
-import { Button } from "@/components/ui/button";
 import {
   WorldMap,
   buildConnectionsFromLogoIds,
@@ -19,7 +17,9 @@ type HomeHeroProps = {
   stats?: CommunityStatView[];
 };
 
-export function HomeHero({ currentUser = null }: HomeHeroProps = {}) {
+export function HomeHero(_props: HomeHeroProps = {}) {
+  void _props;
+
   const mapConnections = useMemo(
     () => buildConnectionsFromLogoIds(aiLogoMarkers, aiLogoConnections),
     [],
@@ -47,36 +47,15 @@ export function HomeHero({ currentUser = null }: HomeHeroProps = {}) {
       <div className="mx-auto flex min-h-[min(68svh,720px)] w-full max-w-6xl flex-col justify-center px-4 py-12 sm:px-6 sm:py-16 lg:py-20">
         <div className="mx-auto w-full max-w-3xl text-center">
           <p className="font-mono text-[11px] tracking-[0.2em] text-neutral-400">
-            免费 API · 全球大模型
+            基础模型图谱
           </p>
           <h1 className="mt-3 text-3xl font-semibold tracking-tight text-neutral-950 sm:text-4xl lg:text-5xl">
-            一个入口，用遍全球大模型
+            全球大模型品牌
           </h1>
           <p className="mx-auto mt-4 max-w-xl text-sm leading-6 text-neutral-500 sm:text-base">
-            Claude、GPT、Gemini、DeepSeek、通义、Kimi……
-            在 Telos 创建密钥即可免费调用，直连 Claude Code 与 OpenAI 兼容工具。
+            这里汇集训练与发布基础模型的实验室与品牌，例如智谱、深度求索、通义、月之暗面、OpenAI、Anthropic
+            等；不收录应用产品与云平台。
           </p>
-
-          <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-            {currentUser ? (
-              <Button
-                asChild
-                className="bg-[#5B5CF0] text-white shadow-sm transition hover:bg-[#4a4bdf]"
-              >
-                <Link href="/account">进入个人中心 · 取密钥</Link>
-              </Button>
-            ) : (
-              <Button
-                asChild
-                className="bg-[#5B5CF0] text-white shadow-sm transition hover:bg-[#4a4bdf]"
-              >
-                <Link href="/register">免费开始 · 成为创始成员</Link>
-              </Button>
-            )}
-            <Button asChild variant="outline">
-              <Link href="/models">查看支持的模型</Link>
-            </Button>
-          </div>
         </div>
 
         <div className="relative mx-auto mt-8 w-full max-w-5xl sm:mt-10">
@@ -90,16 +69,17 @@ export function HomeHero({ currentUser = null }: HomeHeroProps = {}) {
 
         <div className="mx-auto mt-6 flex max-w-3xl flex-wrap items-center justify-center gap-2">
           {[
-            "注册即送免费额度",
-            "Anthropic + OpenAI 双格式",
-            "直连 Claude Code",
-            "全球 20+ 模型",
-          ].map((tag) => (
+            "美国 6",
+            "中国 14",
+            "英国 / 法国",
+            "加拿大 / 以色列",
+            "韩国 / 日本 / 阿联酋",
+          ].map((countryName) => (
             <span
-              key={tag}
+              key={countryName}
               className="rounded-full border border-neutral-200 bg-white px-2.5 py-1 text-[11px] text-neutral-500"
             >
-              {tag}
+              {countryName}
             </span>
           ))}
         </div>
