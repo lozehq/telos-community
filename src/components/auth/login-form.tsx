@@ -107,7 +107,11 @@ export function LoginForm() {
         <p className="text-sm text-red-600">{errorMessage}</p>
       ) : null}
 
-      <Button type="submit" className="w-full" disabled={isSubmitting}>
+      <Button
+        type="submit"
+        className="w-full bg-[#5B5CF0] text-white shadow-sm transition hover:bg-[#4a4bdf]"
+        disabled={isSubmitting}
+      >
         {isSubmitting ? "登录中…" : "登录"}
       </Button>
 

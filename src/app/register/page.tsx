@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { RegisterForm } from "@/components/auth/register-form";
+import { AuthShell } from "@/components/auth/auth-shell";
 
 export const metadata: Metadata = {
   title: "注册 · Telos",
@@ -9,21 +9,19 @@ export const metadata: Metadata = {
 
 export default function RegisterPage() {
   return (
-    <div className="flex min-h-screen w-full items-center justify-center bg-base-100 px-4 py-12">
-      <div className="w-full max-w-md rounded-2xl border border-neutral-200 bg-white p-6 shadow-sm sm:p-8">
-        <div className="mb-6 text-center">
-          <Link href="/" className="font-mono text-xl font-bold text-neutral-900">
-            Telos
-          </Link>
-          <h1 className="mt-4 text-2xl font-semibold text-neutral-900">
-            成为创始成员
-          </h1>
-          <p className="mt-2 text-sm text-neutral-500">
-            现在注册将按顺序获得身份标识，例如「第 1 位创始成员」
-          </p>
-        </div>
-        <RegisterForm />
-      </div>
-    </div>
+    <AuthShell
+      eyebrow="创始成员 · Founder"
+      title="成为 Telos 的创始成员"
+      description="早期开放期内注册，将获得按注册顺序编号的永久身份，例如「第 1 位创始成员」。你们一起定义这个社区的开端。"
+      bullets={[
+        "创始成员专属身份，长期可见",
+        "免费 API 额度，接入 Claude Code / OpenAI 工具",
+        "优先参与话题共建与产品方向",
+      ]}
+      formTitle="创建账号"
+      formSubtitle="现在注册即成为创始成员"
+    >
+      <RegisterForm />
+    </AuthShell>
   );
 }

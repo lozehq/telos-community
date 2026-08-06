@@ -146,7 +146,11 @@ export function RegisterForm() {
         <p className="text-sm text-emerald-600">{successMessage}</p>
       ) : null}
 
-      <Button type="submit" className="w-full" disabled={isSubmitting}>
+      <Button
+        type="submit"
+        className="w-full bg-[#5B5CF0] text-white shadow-sm transition hover:bg-[#4a4bdf]"
+        disabled={isSubmitting}
+      >
         {isSubmitting ? "注册中…" : "成为创始成员"}
       </Button>
 

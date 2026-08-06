@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { LoginForm } from "@/components/auth/login-form";
+import { AuthShell } from "@/components/auth/auth-shell";
 
 export const metadata: Metadata = {
   title: "登录 · Telos",
@@ -9,17 +9,19 @@ export const metadata: Metadata = {
 
 export default function LoginPage() {
   return (
-    <div className="flex min-h-screen w-full items-center justify-center bg-base-100 px-4 py-12">
-      <div className="w-full max-w-md rounded-2xl border border-neutral-200 bg-white p-6 shadow-sm sm:p-8">
-        <div className="mb-6 text-center">
-          <Link href="/" className="font-mono text-xl font-bold text-neutral-900">
-            Telos
-          </Link>
-          <h1 className="mt-4 text-2xl font-semibold text-neutral-900">登录</h1>
-          <p className="mt-2 text-sm text-neutral-500">欢迎回来</p>
-        </div>
-        <LoginForm />
-      </div>
-    </div>
+    <AuthShell
+      eyebrow="欢迎回来 · Welcome"
+      title="回到智能的原点"
+      description="登录后可查看你的创始成员身份、免费 API 密钥与额度，并在个人中心管理调用。"
+      bullets={[
+        "查看创始成员编号与身份",
+        "管理 API 密钥与调用额度",
+        "浏览已接入的全部模型",
+      ]}
+      formTitle="登录"
+      formSubtitle="欢迎回来，继续共建 Telos"
+    >
+      <LoginForm />
+    </AuthShell>
   );
 }
