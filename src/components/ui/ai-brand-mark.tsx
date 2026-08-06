@@ -1,8 +1,7 @@
-"use client";
-
 import Image from "next/image";
 import type { AiBrandId } from "@/data/ai-map-logos";
 import { aiLogoAssets } from "@/data/ai-logo-assets";
+import { aiLogoInlineSvg } from "@/data/ai-logo-inline";
 import { cn } from "@/lib/utils";
 
 type AiBrandMarkProps = {
@@ -10,8 +9,14 @@ type AiBrandMarkProps = {
   className?: string;
 };
 
+/**
+ * Brand logo chip. Renders the SVG INLINE (from a generated data module) so it
+ * paints instantly with no per-icon network request and no white flash.
+ * Falls back to next/image only if an inline SVG is missing.
+ */
 export function AiBrandMark({ brandId, className }: AiBrandMarkProps) {
   const asset = aiLogoAssets[brandId];
+  const inlineSvg = aiLogoInlineSvg[brandId];
 
   if (!asset) {
     return (
@@ -37,16 +42,25 @@ export function AiBrandMark({ brandId, className }: AiBrandMarkProps) {
       )}
       title={asset.title}
     >
-      <span className="relative size-[68%]">
-        <Image
-          src={asset.src}
-          alt={asset.title}
-          fill
-          sizes="36px"
-          className="object-contain"
-          unoptimized
+      {inlineSvg ? (
+        <span
+          aria-label={asset.title}
+          role="img"
+          className="flex size-[68%] items-center justify-center [&>svg]:h-full [&>svg]:w-full [&>svg]:object-contain"
+          dangerouslySetInnerHTML={{ __html: inlineSvg }}
         />
-      </span>
+      ) : (
+        <span className="relative size-[68%]">
+          <Image
+            src={asset.src}
+            alt={asset.title}
+            fill
+            sizes="36px"
+            className="object-contain"
+            unoptimized
+          />
+        </span>
+      )}
     </span>
   );
 }
