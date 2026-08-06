@@ -46,7 +46,13 @@ export function AiBrandMark({ brandId, className }: AiBrandMarkProps) {
         <span
           aria-label={asset.title}
           role="img"
-          className="flex size-[68%] items-center justify-center [&>svg]:h-full [&>svg]:w-full [&>svg]:object-contain"
+          className={cn(
+            "flex size-[68%] items-center justify-center [&>svg]:h-full [&>svg]:w-full [&>svg]:object-contain",
+            // Some brand marks (e.g. OpenAI) use fill="currentColor". Pin an
+            // explicit foreground so they never inherit a surrounding text
+            // color (e.g. white on the violet auth panel) and vanish.
+            asset.darkShell ? "text-white" : "text-neutral-900",
+          )}
           dangerouslySetInnerHTML={{ __html: inlineSvg }}
         />
       ) : (
