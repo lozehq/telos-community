@@ -1,14 +1,16 @@
 import { Redis } from "@upstash/redis";
+import { Redis as NativeRedisClient } from "ioredis";
 
 /**
  * Durable key/value layer for the API service (keys, quota, usage, config, health).
  *
- * - Production (Vercel): backed by Upstash Redis via REST env vars.
- * - Local/dev without env: falls back to an in-memory store so the app still runs
- *   (data is NOT persisted across restarts — dev only).
+ * Backend selection (first match wins):
+ * 1. REDIS_URL                       -> native Redis via ioredis (self-hosted VPS)
+ * 2. UPSTASH_REDIS_REST_URL/TOKEN    -> Upstash REST (serverless / Vercel)
+ * 3. none                            -> in-memory (dev only; NOT durable)
  *
- * Only the subset of Redis commands used by this project is implemented in the
- * in-memory fallback. Keep this surface small and mirror Upstash semantics.
+ * All backends expose the same JSON-auto-(de)serialize semantics as
+ * @upstash/redis, so callers store/read plain JS values.
  */
 
 export type RedisLike = {
@@ -28,10 +30,37 @@ export type RedisLike = {
   lrange<T = unknown>(key: string, start: number, stop: number): Promise<T[]>;
 };
 
+const NATIVE_URL = process.env.REDIS_URL;
 const REST_URL = process.env.UPSTASH_REDIS_REST_URL;
 const REST_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
 
-export const isRedisConfigured = Boolean(REST_URL && REST_TOKEN);
+const isNativeRedisConfigured = Boolean(NATIVE_URL);
+const isUpstashConfigured = Boolean(REST_URL && REST_TOKEN);
+
+/** True when any durable backend (native Redis or Upstash) is configured. */
+export const isRedisConfigured = isNativeRedisConfigured || isUpstashConfigured;
+
+/**
+ * Serialize a JS value the same way @upstash/redis does: JSON everything.
+ * This round-trips strings, numbers, and objects losslessly and stays
+ * compatible with native INCRBYFLOAT (JSON.stringify(1.5) === "1.5").
+ */
+function serialize(value: unknown): string {
+  return JSON.stringify(value);
+}
+
+/**
+ * Inverse of {@link serialize}. Falls back to the raw string when the stored
+ * value is not valid JSON (e.g. a counter written directly by INCRBYFLOAT).
+ */
+function deserialize<T>(raw: string | null): T | null {
+  if (raw === null || raw === undefined) return null;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return raw as unknown as T;
+  }
+}
 
 /**
  * In-memory fallback. Values are stored as already-parsed JS values to mirror
@@ -144,12 +173,103 @@ class InMemoryRedis implements RedisLike {
   }
 }
 
+/**
+ * Native Redis backend (self-hosted) backed by ioredis over a TCP connection.
+ *
+ * ioredis speaks the raw RESP protocol and stores everything as strings, so we
+ * apply the same JSON (de)serialization as {@link serialize}/{@link deserialize}
+ * to stay byte-for-byte compatible with the Upstash and in-memory backends.
+ *
+ * Set members are kept as raw strings (they are always string IDs here), which
+ * matches both native SMEMBERS and the in-memory fallback.
+ */
+class NativeRedis implements RedisLike {
+  private readonly client: NativeRedisClient;
+
+  constructor(url: string) {
+    this.client = new NativeRedisClient(url, {
+      // Keep the connection resilient across transient network blips and
+      // never let a single request hang forever waiting to reconnect.
+      maxRetriesPerRequest: 3,
+      enableReadyCheck: true,
+      retryStrategy: (attempt) => Math.min(attempt * 200, 2000),
+    });
+
+    // ioredis emits 'error' on the client; without a listener Node treats it as
+    // an unhandled exception and crashes the process on a dropped connection.
+    this.client.on("error", (error) => {
+      console.error("[redis] native connection error:", error);
+    });
+  }
+
+  async get<T = unknown>(key: string): Promise<T | null> {
+    return deserialize<T>(await this.client.get(key));
+  }
+
+  async set(
+    key: string,
+    value: unknown,
+    options?: { ex?: number },
+  ): Promise<unknown> {
+    const payload = serialize(value);
+    if (typeof options?.ex === "number") {
+      return this.client.set(key, payload, "EX", options.ex);
+    }
+    return this.client.set(key, payload);
+  }
+
+  async del(...keys: string[]): Promise<number> {
+    if (keys.length === 0) return 0;
+    return this.client.del(...keys);
+  }
+
+  async incrbyfloat(key: string, increment: number): Promise<number> {
+    return Number(await this.client.incrbyfloat(key, increment));
+  }
+
+  async sadd(key: string, ...members: string[]): Promise<number> {
+    if (members.length === 0) return 0;
+    return this.client.sadd(key, ...members);
+  }
+
+  async srem(key: string, ...members: string[]): Promise<number> {
+    if (members.length === 0) return 0;
+    return this.client.srem(key, ...members);
+  }
+
+  async smembers(key: string): Promise<string[]> {
+    return this.client.smembers(key);
+  }
+
+  async lpush(key: string, ...values: unknown[]): Promise<number> {
+    if (values.length === 0) return 0;
+    return this.client.lpush(key, ...values.map(serialize));
+  }
+
+  async ltrim(key: string, start: number, stop: number): Promise<unknown> {
+    return this.client.ltrim(key, start, stop);
+  }
+
+  async lrange<T = unknown>(
+    key: string,
+    start: number,
+    stop: number,
+  ): Promise<T[]> {
+    const raw = await this.client.lrange(key, start, stop);
+    return raw.map((item) => deserialize<T>(item) as T);
+  }
+}
+
 let cachedClient: RedisLike | null = null;
 
 export function getRedis(): RedisLike {
   if (cachedClient) return cachedClient;
 
-  if (isRedisConfigured) {
+  if (isNativeRedisConfigured) {
+    // Preferred for self-hosted deployments: a real Redis with AOF/RDB
+    // persistence survives process restarts and redeploys.
+    cachedClient = new NativeRedis(NATIVE_URL as string);
+  } else if (isUpstashConfigured) {
     cachedClient = new Redis({
       url: REST_URL as string,
       token: REST_TOKEN as string,
@@ -157,7 +277,7 @@ export function getRedis(): RedisLike {
   } else {
     if (process.env.NODE_ENV === "production") {
       console.warn(
-        "[redis] UPSTASH_REDIS_REST_URL/TOKEN not set — using in-memory store (NOT durable). Configure Upstash for production.",
+        "[redis] No REDIS_URL or UPSTASH_REDIS_REST_URL/TOKEN set — using in-memory store (NOT durable). Data resets on every restart. Configure a durable Redis for production.",
       );
     }
     cachedClient = new InMemoryRedis();

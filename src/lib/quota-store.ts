@@ -1,5 +1,6 @@
 import { getRedis } from "@/lib/redis";
 import { getDefaultQuotaCredits } from "@/lib/api-config-store";
+import { findUserById, isAdminEmail } from "@/lib/user-store";
 
 /**
  * Per-user credit quota + usage logging.
@@ -19,6 +20,13 @@ const MODEL_CALLS_KEY = (modelId: string) => `model:calls:${modelId}`;
 
 const USAGE_LOG_MAX = 200;
 const HOURS_RETAINED = 24 * 7; // keep 7 days of hourly buckets
+
+/**
+ * Credit allotment granted to admin accounts on first use. Admins operate and
+ * test the relay, so they get a much larger pool than regular members (whose
+ * grant comes from the configurable default quota).
+ */
+const ADMIN_QUOTA_CREDITS = 1000;
 
 export type QuotaSnapshot = {
   limitCredits: number;
@@ -68,12 +76,41 @@ function sumBuckets(buckets: HourlyBuckets, keys: string[]): number {
 }
 
 /**
- * Ensure the user has a credit limit set (grants the default on first use).
+ * Whether the given user is an admin, by stored role or the email allowlist.
+ * Returns false for unknown users (e.g. before the account record exists).
+ */
+async function isAdminUser(userId: string): Promise<boolean> {
+  const user = await findUserById(userId);
+  if (!user) return false;
+  return user.role === "admin" || isAdminEmail(user.email);
+}
+
+/**
+ * Ensure the user has a credit limit set, and return it.
+ *
+ * Admins are guaranteed at least {@link ADMIN_QUOTA_CREDITS}: a new admin is
+ * granted 1000 on first use, and an existing admin whose stored limit is below
+ * 1000 (e.g. granted before this rule) is topped up on the next read. An
+ * intentionally higher admin limit is never reduced. Regular members are
+ * granted the configurable default quota on first use and left untouched after.
  */
 export async function ensureUserQuota(userId: string): Promise<number> {
   const redis = getRedis();
   const existing = await redis.get<number>(LIMIT_KEY(userId));
-  if (typeof existing === "number" && Number.isFinite(existing)) {
+  const hasExistingLimit =
+    typeof existing === "number" && Number.isFinite(existing);
+
+  if (await isAdminUser(userId)) {
+    const adminLimit = hasExistingLimit
+      ? Math.max(existing, ADMIN_QUOTA_CREDITS)
+      : ADMIN_QUOTA_CREDITS;
+    if (!hasExistingLimit || adminLimit !== existing) {
+      await redis.set(LIMIT_KEY(userId), adminLimit);
+    }
+    return adminLimit;
+  }
+
+  if (hasExistingLimit) {
     return existing;
   }
   const defaultQuota = await getDefaultQuotaCredits();
