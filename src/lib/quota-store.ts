@@ -14,8 +14,11 @@ const LIMIT_KEY = (userId: string) => `quota:limitCredits:${userId}`;
 const USED_KEY = (userId: string) => `quota:usedCredits:${userId}`;
 const LOG_KEY = (userId: string) => `usage:log:${userId}`;
 const DAILY_KEY = (day: string) => `usage:daily:${day}`;
+// Per-model hourly call counters: `model:calls:<modelId>` -> { "YYYYMMDDHH": n }
+const MODEL_CALLS_KEY = (modelId: string) => `model:calls:${modelId}`;
 
 const USAGE_LOG_MAX = 200;
+const HOURS_RETAINED = 24 * 7; // keep 7 days of hourly buckets
 
 export type QuotaSnapshot = {
   limitCredits: number;
@@ -33,8 +36,35 @@ export type UsageLogEntry = {
   cost: number;
 };
 
+/** Request counts for a model across recent time windows. */
+export type ModelCallStats = {
+  lastHour: number;
+  last24h: number;
+  last7d: number;
+};
+
+type HourlyBuckets = Record<string, number>;
+
 function todayKey(date = new Date()): string {
   return date.toISOString().slice(0, 10).replace(/-/g, "");
+}
+
+/** UTC hour bucket key, e.g. "2026080615". */
+function hourKey(date = new Date()): string {
+  return date.toISOString().slice(0, 13).replace(/[-T]/g, "");
+}
+
+/** Hour bucket keys for the most recent `count` hours (including current). */
+function recentHourKeys(count: number, now = new Date()): string[] {
+  const keys: string[] = [];
+  for (let offset = 0; offset < count; offset += 1) {
+    keys.push(hourKey(new Date(now.getTime() - offset * 3600_000)));
+  }
+  return keys;
+}
+
+function sumBuckets(buckets: HourlyBuckets, keys: string[]): number {
+  return keys.reduce((total, key) => total + (buckets[key] ?? 0), 0);
 }
 
 /**
@@ -105,9 +135,58 @@ export async function recordUsage(
       tokens: daily.tokens + entry.totalTokens,
       cost: daily.cost + entry.cost,
     });
+
+    await bumpModelCall(entry.model);
   } catch (error) {
     console.warn("[quota-store] recordUsage failed", error);
   }
+}
+
+/**
+ * Increment the current hour's call counter for a model, trimming buckets
+ * older than the retention window.
+ */
+async function bumpModelCall(modelId: string): Promise<void> {
+  const redis = getRedis();
+  const key = MODEL_CALLS_KEY(modelId);
+  const buckets = (await redis.get<HourlyBuckets>(key)) ?? {};
+  const current = hourKey();
+  buckets[current] = (buckets[current] ?? 0) + 1;
+
+  // Keep only the most recent HOURS_RETAINED buckets.
+  const keep = new Set(recentHourKeys(HOURS_RETAINED));
+  const trimmed: HourlyBuckets = {};
+  for (const [bucketKey, count] of Object.entries(buckets)) {
+    if (keep.has(bucketKey)) {
+      trimmed[bucketKey] = count;
+    }
+  }
+  await redis.set(key, trimmed);
+}
+
+export async function getModelCallStats(
+  modelId: string,
+): Promise<ModelCallStats> {
+  const redis = getRedis();
+  const buckets = (await redis.get<HourlyBuckets>(MODEL_CALLS_KEY(modelId))) ?? {};
+  const now = new Date();
+  return {
+    lastHour: sumBuckets(buckets, recentHourKeys(1, now)),
+    last24h: sumBuckets(buckets, recentHourKeys(24, now)),
+    last7d: sumBuckets(buckets, recentHourKeys(HOURS_RETAINED, now)),
+  };
+}
+
+export async function getModelCallStatsMap(
+  modelIds: string[],
+): Promise<Record<string, ModelCallStats>> {
+  const entries = await Promise.all(
+    modelIds.map(async (modelId) => {
+      const stats = await getModelCallStats(modelId);
+      return [modelId, stats] as const;
+    }),
+  );
+  return Object.fromEntries(entries);
 }
 
 export async function getUsageLog(

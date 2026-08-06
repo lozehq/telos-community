@@ -26,6 +26,11 @@ export type ModelCardData = {
     latencyMs: number | null;
     throughputTps: number | null;
   };
+  callStats?: {
+    lastHour: number;
+    last24h: number;
+    last7d: number;
+  };
 };
 
 function formatContext(tokens: number): string {
@@ -152,9 +157,38 @@ export function ModelCard({ model }: { model: ModelCardData }) {
                 : "—"}
             </p>
           </div>
-          <div className="flex flex-col items-center">
+          <div className="group relative flex cursor-default flex-col items-center">
             <p className="text-[10px] text-neutral-400">状态</p>
             <ModelStatusBars status={model.health.status} className="mt-1" />
+
+            {/* Hover tooltip: request counts by time window */}
+            <div className="pointer-events-none absolute bottom-full right-0 z-20 mb-2 hidden w-40 rounded-lg border border-neutral-200 bg-white p-3 text-left shadow-lg group-hover:block">
+              <p className="mb-1.5 text-[11px] font-semibold text-neutral-700">
+                请求次数
+              </p>
+              <div className="space-y-1 text-[11px] text-neutral-500">
+                <div className="flex items-center justify-between gap-3">
+                  <span>近 1 小时</span>
+                  <span className="font-medium text-neutral-900 tabular-nums">
+                    {model.callStats?.lastHour ?? 0}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span>近 24 小时</span>
+                  <span className="font-medium text-neutral-900 tabular-nums">
+                    {model.callStats?.last24h ?? 0}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span>近 7 天</span>
+                  <span className="font-medium text-neutral-900 tabular-nums">
+                    {model.callStats?.last7d ?? 0}
+                  </span>
+                </div>
+              </div>
+              {/* little arrow */}
+              <span className="absolute -bottom-1 right-4 size-2 rotate-45 border-b border-r border-neutral-200 bg-white" />
+            </div>
           </div>
         </div>
       </div>
