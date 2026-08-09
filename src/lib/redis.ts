@@ -22,6 +22,10 @@ export type RedisLike = {
   ): Promise<unknown>;
   del(...keys: string[]): Promise<number>;
   incrbyfloat(key: string, increment: number): Promise<number>;
+  /** Atomic integer increment. Returns the value AFTER incrementing. */
+  incr(key: string): Promise<number>;
+  /** Set a TTL (seconds) on an existing key. Returns 1 if set, 0 if no key. */
+  expire(key: string, seconds: number): Promise<number>;
   sadd(key: string, ...members: string[]): Promise<number>;
   srem(key: string, ...members: string[]): Promise<number>;
   smembers(key: string): Promise<string[]>;
@@ -117,6 +121,31 @@ class InMemoryRedis implements RedisLike {
     const next = current + increment;
     this.strings.set(key, { value: next });
     return next;
+  }
+
+  async incr(key: string): Promise<number> {
+    const entry = this.strings.get(key);
+    // Preserve an existing (non-expired) entry so its TTL is kept, matching
+    // Redis INCR semantics (INCR never alters an existing key's expiry).
+    const live = entry && !this.isExpired(entry) ? entry : undefined;
+    const current = live ? Number(live.value) || 0 : 0;
+    const next = current + 1;
+    this.strings.set(key, {
+      value: next,
+      expiresAt: live ? live.expiresAt : undefined,
+    });
+    return next;
+  }
+
+  async expire(key: string, seconds: number): Promise<number> {
+    const entry = this.strings.get(key);
+    if (!entry || this.isExpired(entry)) {
+      if (entry) this.strings.delete(key);
+      return 0;
+    }
+    entry.expiresAt = Date.now() + seconds * 1000;
+    this.strings.set(key, entry);
+    return 1;
   }
 
   async sadd(key: string, ...members: string[]): Promise<number> {
@@ -284,6 +313,20 @@ class NativeRedis implements RedisLike {
     return this.run(
       async () => Number(await this.client.incrbyfloat(key, increment)),
       () => this.fallback.incrbyfloat(key, increment),
+    );
+  }
+
+  async incr(key: string): Promise<number> {
+    return this.run(
+      async () => Number(await this.client.incr(key)),
+      () => this.fallback.incr(key),
+    );
+  }
+
+  async expire(key: string, seconds: number): Promise<number> {
+    return this.run(
+      async () => Number(await this.client.expire(key, seconds)),
+      () => this.fallback.expire(key, seconds),
     );
   }
 

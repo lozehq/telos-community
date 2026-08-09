@@ -1,6 +1,6 @@
 import { getRedis } from "@/lib/redis";
 import { getDefaultQuotaCredits } from "@/lib/api-config-store";
-import { findUserById, isAdminEmail } from "@/lib/user-store";
+import { isAdminUserById } from "@/lib/user-store";
 
 /**
  * Per-user credit quota + usage logging.
@@ -8,13 +8,20 @@ import { findUserById, isAdminEmail } from "@/lib/user-store";
  * - `quota:limitCredits:<userId>`  total granted credits (float)
  * - `quota:usedCredits:<userId>`   consumed credits (float, INCRBYFLOAT)
  * - `usage:log:<userId>`           recent usage entries (LPUSH + LTRIM)
- * - `usage:daily:<yyyymmdd>`       site-wide daily token + cost aggregate
+ * - `usage:daily:<yyyymmdd>:tokens|:cost`  site-wide daily aggregates
+ *
+ * Billing uses a reserve → settle flow: a conservative max cost is held before
+ * the upstream call (so one request can't overspend and a dropped stream can't
+ * be free), then reconciled to the real cost afterwards.
  */
 
 const LIMIT_KEY = (userId: string) => `quota:limitCredits:${userId}`;
 const USED_KEY = (userId: string) => `quota:usedCredits:${userId}`;
 const LOG_KEY = (userId: string) => `usage:log:${userId}`;
-const DAILY_KEY = (day: string) => `usage:daily:${day}`;
+// Split token/cost aggregates so both can be updated with atomic INCRBYFLOAT
+// (previously one JSON object mutated via non-atomic get-then-set).
+const DAILY_TOKENS_KEY = (day: string) => `usage:daily:${day}:tokens`;
+const DAILY_COST_KEY = (day: string) => `usage:daily:${day}:cost`;
 // Per-model hourly call counters: `model:calls:<modelId>` -> { "YYYYMMDDHH": n }
 const MODEL_CALLS_KEY = (modelId: string) => `model:calls:${modelId}`;
 
@@ -42,6 +49,21 @@ export type UsageLogEntry = {
   outputTokens: number;
   totalTokens: number;
   cost: number;
+};
+
+/**
+ * How a held reservation should be reconciled:
+ * - "metered":   charge the real measured cost (refund the rest of the hold)
+ * - "unmetered": request succeeded but usage is unknown — keep the hold as the
+ *                charge (anti-abuse: a dropped stream is not free)
+ * - "failed":    upstream never produced a billable response — refund fully
+ */
+export type SettlementOutcome = "metered" | "unmetered" | "failed";
+
+export type ReservationResult = {
+  ok: boolean;
+  reservedCredits: number;
+  snapshot: QuotaSnapshot;
 };
 
 /** Request counts for a model across recent time windows. */
@@ -76,16 +98,6 @@ function sumBuckets(buckets: HourlyBuckets, keys: string[]): number {
 }
 
 /**
- * Whether the given user is an admin, by stored role or the email allowlist.
- * Returns false for unknown users (e.g. before the account record exists).
- */
-async function isAdminUser(userId: string): Promise<boolean> {
-  const user = await findUserById(userId);
-  if (!user) return false;
-  return user.role === "admin" || isAdminEmail(user.email);
-}
-
-/**
  * Ensure the user has a credit limit set, and return it.
  *
  * Admins are guaranteed at least {@link ADMIN_QUOTA_CREDITS}: a new admin is
@@ -100,7 +112,7 @@ export async function ensureUserQuota(userId: string): Promise<number> {
   const hasExistingLimit =
     typeof existing === "number" && Number.isFinite(existing);
 
-  if (await isAdminUser(userId)) {
+  if (await isAdminUserById(userId)) {
     const adminLimit = hasExistingLimit
       ? Math.max(existing, ADMIN_QUOTA_CREDITS)
       : ADMIN_QUOTA_CREDITS;
@@ -149,33 +161,79 @@ export async function setUserQuotaLimit(
 }
 
 /**
- * Record a completed request: increment used credits, push a usage log entry,
- * and bump the site-wide daily aggregate.
+ * Pre-authorize a request by holding `estimatedCost` against the user's balance
+ * up-front. Fails when the user has no credits left. The hold is applied with
+ * an atomic INCRBYFLOAT, so concurrent requests can each only pass the balance
+ * check once, bounding total overspend to roughly one in-flight request.
  */
-export async function recordUsage(
+export async function reserveCredits(
   userId: string,
+  estimatedCost: number,
+): Promise<ReservationResult> {
+  const redis = getRedis();
+  const snapshot = await getQuota(userId);
+  if (snapshot.remainingCredits <= 0) {
+    return { ok: false, reservedCredits: 0, snapshot };
+  }
+
+  const reservedCredits =
+    Number.isFinite(estimatedCost) && estimatedCost > 0 ? estimatedCost : 0;
+  if (reservedCredits > 0) {
+    await redis.incrbyfloat(USED_KEY(userId), reservedCredits);
+  }
+  return { ok: true, reservedCredits, snapshot };
+}
+
+/**
+ * Reconcile a previously-held reservation against the actual outcome: adjust
+ * used credits by the delta, then (unless the request failed) append the usage
+ * log entry and bump the site-wide daily + per-model aggregates.
+ */
+export async function settleReservation(
+  userId: string,
+  reservedCredits: number,
   entry: UsageLogEntry,
+  outcome: SettlementOutcome,
 ): Promise<void> {
   const redis = getRedis();
   try {
-    if (entry.cost > 0) {
-      await redis.incrbyfloat(USED_KEY(userId), entry.cost);
+    const actualCost =
+      Number.isFinite(entry.cost) && entry.cost > 0 ? entry.cost : 0;
+
+    let finalCharge: number;
+    if (outcome === "failed") {
+      finalCharge = 0;
+    } else if (outcome === "unmetered") {
+      finalCharge = Math.max(reservedCredits, 0);
+    } else {
+      finalCharge = actualCost;
     }
-    await redis.lpush(LOG_KEY(userId), entry);
+
+    const delta = finalCharge - reservedCredits;
+    if (delta !== 0) {
+      await redis.incrbyfloat(USED_KEY(userId), delta);
+    }
+
+    if (outcome === "failed") {
+      // Nothing was consumed; don't pollute usage logs or aggregates.
+      return;
+    }
+
+    const loggedEntry: UsageLogEntry = { ...entry, cost: finalCharge };
+    await redis.lpush(LOG_KEY(userId), loggedEntry);
     await redis.ltrim(LOG_KEY(userId), 0, USAGE_LOG_MAX - 1);
 
-    const dailyKey = DAILY_KEY(todayKey());
-    const daily = (await redis.get<{ tokens: number; cost: number }>(
-      dailyKey,
-    )) ?? { tokens: 0, cost: 0 };
-    await redis.set(dailyKey, {
-      tokens: daily.tokens + entry.totalTokens,
-      cost: daily.cost + entry.cost,
-    });
+    const day = todayKey();
+    if (entry.totalTokens > 0) {
+      await redis.incrbyfloat(DAILY_TOKENS_KEY(day), entry.totalTokens);
+    }
+    if (finalCharge > 0) {
+      await redis.incrbyfloat(DAILY_COST_KEY(day), finalCharge);
+    }
 
     await bumpModelCall(entry.model);
   } catch (error) {
-    console.warn("[quota-store] recordUsage failed", error);
+    console.warn("[quota-store] settleReservation failed", error);
   }
 }
 
@@ -243,8 +301,17 @@ export async function getDailyUsage(
   date = new Date(),
 ): Promise<{ tokens: number; cost: number }> {
   const redis = getRedis();
-  const daily = await redis.get<{ tokens: number; cost: number }>(
-    DAILY_KEY(todayKey(date)),
-  );
-  return daily ?? { tokens: 0, cost: 0 };
+  const day = todayKey(date);
+  const [tokensRaw, costRaw] = await Promise.all([
+    redis.get<number>(DAILY_TOKENS_KEY(day)),
+    redis.get<number>(DAILY_COST_KEY(day)),
+  ]);
+  return {
+    tokens:
+      typeof tokensRaw === "number" && Number.isFinite(tokensRaw)
+        ? tokensRaw
+        : 0,
+    cost:
+      typeof costRaw === "number" && Number.isFinite(costRaw) ? costRaw : 0,
+  };
 }

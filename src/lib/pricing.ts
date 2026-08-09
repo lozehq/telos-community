@@ -51,3 +51,60 @@ export function formatCredits(credits: number): string {
   if (credits >= 0.01) return credits.toFixed(3);
   return credits.toFixed(5);
 }
+
+/**
+ * Conservative upper-bound token estimate for the request body, used to
+ * pre-authorize (hold) credits BEFORE forwarding upstream. It only needs to be
+ * a reasonable worst case — the real cost is reconciled after the response.
+ */
+const DEFAULT_MAX_OUTPUT_TOKENS = 4096;
+const CHARS_PER_TOKEN_ESTIMATE = 4;
+
+function estimateInputTokens(body: Record<string, unknown>): number {
+  try {
+    const billedParts: unknown[] = [];
+    if (Array.isArray(body.messages)) billedParts.push(body.messages);
+    if (body.system) billedParts.push(body.system);
+    if (typeof body.prompt === "string") billedParts.push(body.prompt);
+    if (billedParts.length === 0) return 0;
+    const serializedLength = JSON.stringify(billedParts).length;
+    return Math.ceil(serializedLength / CHARS_PER_TOKEN_ESTIMATE);
+  } catch {
+    return 0;
+  }
+}
+
+function estimateMaxOutputTokens(
+  body: Record<string, unknown>,
+  model: ModelConfig,
+): number {
+  const requestedMax =
+    body.max_tokens ?? body.max_completion_tokens ?? body.max_output_tokens;
+  const parsedMax =
+    typeof requestedMax === "number" &&
+    Number.isFinite(requestedMax) &&
+    requestedMax > 0
+      ? requestedMax
+      : DEFAULT_MAX_OUTPUT_TOKENS;
+  return model.contextWindow > 0
+    ? Math.min(parsedMax, model.contextWindow)
+    : parsedMax;
+}
+
+/**
+ * Estimate the maximum credit cost of a request so it can be held up-front.
+ * For request-billed models this is simply the flat per-call price.
+ */
+export function estimateMaxCost(
+  model: ModelConfig,
+  body: Record<string, unknown>,
+): number {
+  if (model.billing === "request") {
+    return Math.max(0, model.requestPrice ?? 0);
+  }
+
+  const inputTokens = estimateInputTokens(body);
+  const outputTokens = estimateMaxOutputTokens(body, model);
+  const cost = computeCost(model, { inputTokens, outputTokens });
+  return Number.isFinite(cost) && cost > 0 ? cost : 0;
+}

@@ -1,7 +1,11 @@
 import type { ModelConfig } from "@/data/api-models";
 import { getUpstreamConfig } from "@/lib/api-config-store";
 import { computeCost, type TokenUsage } from "@/lib/pricing";
-import { recordUsage } from "@/lib/quota-store";
+import {
+  settleReservation,
+  type SettlementOutcome,
+  type UsageLogEntry,
+} from "@/lib/quota-store";
 
 /**
  * Transparent pass-through proxy to the upstream relay + token metering.
@@ -10,6 +14,10 @@ import { recordUsage } from "@/lib/quota-store";
  * (/v1/chat/completions) compatible, so we forward the body unchanged and only
  * swap the auth header + inject OpenAI `stream_options.include_usage` so usage
  * is reported on streamed responses.
+ *
+ * Callers pass `reservedCredits` (the pre-authorized hold from api-auth); every
+ * exit path here reconciles that hold via {@link settleReservation} so a hold
+ * is never leaked (which would silently overcharge the user).
  */
 
 export type ProxyEndpoint = "anthropic" | "openai";
@@ -22,6 +30,21 @@ type UsageAccumulator = {
 
 function emptyUsage(): UsageAccumulator {
   return { inputTokens: 0, outputTokens: 0, cachedTokens: 0 };
+}
+
+function zeroUsageEntry(
+  model: ModelConfig,
+  endpoint: ProxyEndpoint,
+): UsageLogEntry {
+  return {
+    ts: Date.now(),
+    model: model.id,
+    endpoint,
+    inputTokens: 0,
+    outputTokens: 0,
+    totalTokens: 0,
+    cost: 0,
+  };
 }
 
 /** Update the accumulator from one parsed SSE/JSON object (both formats). */
@@ -67,6 +90,12 @@ function absorbUsage(
   }
 }
 
+/** True once we have real token counts (or the model is billed per-request). */
+function isMetered(model: ModelConfig, usage: UsageAccumulator): boolean {
+  if (model.billing === "request") return true;
+  return usage.inputTokens > 0 || usage.outputTokens > 0;
+}
+
 function buildUpstreamRequest(
   endpoint: ProxyEndpoint,
   baseUrl: string,
@@ -107,8 +136,10 @@ async function finalizeUsage(options: {
   model: ModelConfig;
   endpoint: ProxyEndpoint;
   usage: UsageAccumulator;
+  reservedCredits: number;
+  outcome: SettlementOutcome;
 }): Promise<void> {
-  const { userId, model, endpoint, usage } = options;
+  const { userId, model, endpoint, usage, reservedCredits, outcome } = options;
   const tokenUsage: TokenUsage = {
     inputTokens: usage.inputTokens,
     outputTokens: usage.outputTokens,
@@ -116,15 +147,20 @@ async function finalizeUsage(options: {
   };
   const cost = computeCost(model, tokenUsage);
   const totalTokens = usage.inputTokens + usage.outputTokens;
-  await recordUsage(userId, {
-    ts: Date.now(),
-    model: model.id,
-    endpoint,
-    inputTokens: usage.inputTokens,
-    outputTokens: usage.outputTokens,
-    totalTokens,
-    cost,
-  });
+  await settleReservation(
+    userId,
+    reservedCredits,
+    {
+      ts: Date.now(),
+      model: model.id,
+      endpoint,
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+      totalTokens,
+      cost,
+    },
+    outcome,
+  );
 }
 
 /**
@@ -138,11 +174,20 @@ export async function proxyAndMeter(options: {
   body: Record<string, unknown>;
   stream: boolean;
   incomingHeaders: Headers;
+  reservedCredits: number;
 }): Promise<Response> {
-  const { endpoint, userId, model, stream, incomingHeaders } = options;
+  const { endpoint, userId, model, stream, incomingHeaders, reservedCredits } =
+    options;
   const { baseUrl, apiKey } = await getUpstreamConfig();
 
   if (!baseUrl || !apiKey) {
+    // Never sent upstream → refund the entire hold.
+    await settleReservation(
+      userId,
+      reservedCredits,
+      zeroUsageEntry(model, endpoint),
+      "failed",
+    );
     return Response.json(
       { error: { message: "上游 API 未配置，请联系管理员" } },
       { status: 503 },
@@ -170,25 +215,51 @@ export async function proxyAndMeter(options: {
     upstreamResponse = await fetch(url, init);
   } catch (error) {
     console.error("[proxy] upstream fetch failed", error);
+    // Transport failure → refund the entire hold.
+    await settleReservation(
+      userId,
+      reservedCredits,
+      zeroUsageEntry(model, endpoint),
+      "failed",
+    );
     return Response.json(
       { error: { message: "上游请求失败，请稍后重试" } },
       { status: 502 },
     );
   }
 
-  // Non-streaming: read once, meter, return.
-  if (!stream || !upstreamResponse.body) {
+  // Non-streaming, OR any error/bodyless response: read once, reconcile, return.
+  if (!stream || !upstreamResponse.body || !upstreamResponse.ok) {
     const text = await upstreamResponse.text();
+
     if (upstreamResponse.ok) {
+      const usage = emptyUsage();
+      let outcome: SettlementOutcome = "unmetered";
       try {
-        const parsed = JSON.parse(text);
-        const usage = emptyUsage();
-        absorbUsage(usage, parsed, endpoint);
-        await finalizeUsage({ userId, model, endpoint, usage });
+        absorbUsage(usage, JSON.parse(text), endpoint);
+        outcome = isMetered(model, usage) ? "metered" : "unmetered";
       } catch {
-        // If body isn't JSON we still return it verbatim (no metering).
+        // Success but non-JSON body: keep the hold as the charge.
+        outcome = "unmetered";
       }
+      await finalizeUsage({
+        userId,
+        model,
+        endpoint,
+        usage,
+        reservedCredits,
+        outcome,
+      });
+    } else {
+      // Upstream returned an error status → refund the entire hold.
+      await settleReservation(
+        userId,
+        reservedCredits,
+        zeroUsageEntry(model, endpoint),
+        "failed",
+      );
     }
+
     return new Response(text, {
       status: upstreamResponse.status,
       headers: {
@@ -222,7 +293,20 @@ export async function proxyAndMeter(options: {
       }
     },
     async flush() {
-      await finalizeUsage({ userId, model, endpoint, usage }).catch(() => {});
+      // If we scanned real usage, charge it; otherwise keep the hold (a dropped
+      // stream must not be free). Reconciliation errors are swallowed so they
+      // never surface to the client mid-stream.
+      const outcome: SettlementOutcome = isMetered(model, usage)
+        ? "metered"
+        : "unmetered";
+      await finalizeUsage({
+        userId,
+        model,
+        endpoint,
+        usage,
+        reservedCredits,
+        outcome,
+      }).catch(() => {});
     },
   });
 

@@ -4,16 +4,14 @@ import { recordPageView } from "@/lib/analytics-store";
 export const runtime = "nodejs";
 
 function isAuthorizedIngest(request: Request): boolean {
-  const providedSecret = request.headers.get("x-telos-ingest-secret") ?? "";
-  const expectedSecret =
-    process.env.ANALYTICS_INGEST_SECRET || process.env.AUTH_SECRET || "";
-  // Local dev: allow empty both sides so tracking still works without env.
-  if (!expectedSecret && process.env.NODE_ENV !== "production") {
-    return true;
-  }
+  // Dedicated ingest secret only (no AUTH_SECRET fallback). When it is unset,
+  // ingest stays open because page-view tracking is non-critical; forged views
+  // can at worst add noise. Set ANALYTICS_INGEST_SECRET to lock it down.
+  const expectedSecret = process.env.ANALYTICS_INGEST_SECRET || "";
   if (!expectedSecret) {
     return true;
   }
+  const providedSecret = request.headers.get("x-telos-ingest-secret") ?? "";
   return providedSecret === expectedSecret;
 }
 

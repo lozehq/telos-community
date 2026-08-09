@@ -12,9 +12,27 @@ import {
   getFounderRankByUserId,
   toPublicUserProfile,
 } from "@/lib/user-store";
+import { enforceRateLimit, getClientIpFromHeaders } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
   try {
+    // Throttle by client IP so bots can't mass-register to farm founder ranks.
+    const rateLimit = await enforceRateLimit({
+      scope: "register",
+      identifier: getClientIpFromHeaders(request.headers),
+      limit: 5,
+      windowSeconds: 3600,
+    });
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        { error: "注册过于频繁，请稍后再试" },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rateLimit.retryAfterSeconds) },
+        },
+      );
+    }
+
     const requestBody = await request.json();
     const parsedBody = registerFormSchema.safeParse(requestBody);
     if (!parsedBody.success) {

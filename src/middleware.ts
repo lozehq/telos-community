@@ -38,8 +38,9 @@ export function middleware(request: NextRequest) {
 
   if (request.method === "GET" && shouldTrackPath(pathname)) {
     const collectUrl = new URL("/api/analytics/collect", request.nextUrl.origin);
-    const ingestSecret =
-      process.env.ANALYTICS_INGEST_SECRET || process.env.AUTH_SECRET || "";
+    // Dedicated ingest secret only — never reuse AUTH_SECRET here so the
+    // session-signing key is not spread across unrelated subsystems.
+    const ingestSecret = process.env.ANALYTICS_INGEST_SECRET || "";
 
     const payload = {
       path: pathname,

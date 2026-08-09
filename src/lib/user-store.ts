@@ -122,6 +122,17 @@ export async function findUserById(
   return database.users.find((user) => user.id === userId) ?? null;
 }
 
+/**
+ * Whether a user id resolves to an admin, by stored role OR the email
+ * allowlist. Single source of truth for admin checks that only have a user id
+ * (relay rate-limit exemption, quota grants). Returns false for unknown ids.
+ */
+export async function isAdminUserById(userId: string): Promise<boolean> {
+  const user = await findUserById(userId);
+  if (!user) return false;
+  return user.role === "admin" || isAdminEmail(user.email);
+}
+
 export async function createUser(input: {
   email: string;
   displayName: string;

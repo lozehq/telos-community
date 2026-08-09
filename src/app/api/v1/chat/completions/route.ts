@@ -20,11 +20,16 @@ export async function POST(request: Request) {
   }
 
   const modelId = typeof body.model === "string" ? body.model : undefined;
-  const auth = await authenticateApiRequest(request.headers, modelId);
+  const auth = await authenticateApiRequest(request.headers, modelId, body);
   if (!auth.ok) {
     return Response.json(
       { error: { message: auth.message } },
-      { status: auth.status },
+      {
+        status: auth.status,
+        headers: auth.retryAfterSeconds
+          ? { "Retry-After": String(auth.retryAfterSeconds) }
+          : undefined,
+      },
     );
   }
 
@@ -36,5 +41,6 @@ export async function POST(request: Request) {
     body,
     stream,
     incomingHeaders: request.headers,
+    reservedCredits: auth.reservedCredits,
   });
 }

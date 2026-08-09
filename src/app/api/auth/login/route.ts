@@ -5,11 +5,43 @@ import { createSessionToken, setSessionCookie } from "@/lib/auth";
 import {
   findUserByEmail,
   getFounderRankByUserId,
+  normalizeEmail,
   toPublicUserProfile,
 } from "@/lib/user-store";
+import {
+  checkRateLimit,
+  enforceRateLimit,
+  getClientIpFromHeaders,
+  recordRateLimitHit,
+} from "@/lib/rate-limit";
+
+// Per-account failed-attempt budget: resists distributed credential stuffing
+// (many IPs, one account) that the IP-scoped limit alone cannot see. Only
+// FAILED attempts count, so normal logins never trip it. Tradeoff: an attacker
+// who knows an email can lock out that account's logins for the window; the
+// threshold is kept generous to make accidental lockouts unlikely.
+const ACCOUNT_FAILURE_LIMIT = 10;
+const ACCOUNT_FAILURE_WINDOW_SECONDS = 900;
 
 export async function POST(request: Request) {
   try {
+    // Throttle by client IP to blunt single-source brute-forcing.
+    const rateLimit = await enforceRateLimit({
+      scope: "login",
+      identifier: getClientIpFromHeaders(request.headers),
+      limit: 10,
+      windowSeconds: 300,
+    });
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        { error: "登录尝试过于频繁，请稍后再试" },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rateLimit.retryAfterSeconds) },
+        },
+      );
+    }
+
     const requestBody = await request.json();
     const parsedBody = loginFormSchema.safeParse(requestBody);
     if (!parsedBody.success) {
@@ -22,20 +54,48 @@ export async function POST(request: Request) {
     }
 
     const { email, password } = parsedBody.data;
-    const existingUser = await findUserByEmail(email);
-    if (!existingUser) {
+    const accountId = normalizeEmail(email);
+
+    // Block if this account has already exhausted its failed-attempt budget,
+    // regardless of which IP the attempts came from.
+    const accountLimit = await checkRateLimit({
+      scope: "login-account",
+      identifier: accountId,
+      limit: ACCOUNT_FAILURE_LIMIT,
+      windowSeconds: ACCOUNT_FAILURE_WINDOW_SECONDS,
+    });
+    if (!accountLimit.allowed) {
+      return NextResponse.json(
+        { error: "该账号登录尝试过多，请稍后再试" },
+        {
+          status: 429,
+          headers: { "Retry-After": String(accountLimit.retryAfterSeconds) },
+        },
+      );
+    }
+
+    // Record failures (including unknown emails, to avoid enumeration and to
+    // count stuffing against guessed addresses) before returning 401.
+    async function rejectInvalidCredentials() {
+      await recordRateLimitHit({
+        scope: "login-account",
+        identifier: accountId,
+        windowSeconds: ACCOUNT_FAILURE_WINDOW_SECONDS,
+      });
       return NextResponse.json(
         { error: "邮箱或密码不正确" },
         { status: 401 },
       );
     }
 
+    const existingUser = await findUserByEmail(email);
+    if (!existingUser) {
+      return rejectInvalidCredentials();
+    }
+
     const passwordMatches = await compare(password, existingUser.passwordHash);
     if (!passwordMatches) {
-      return NextResponse.json(
-        { error: "邮箱或密码不正确" },
-        { status: 401 },
-      );
+      return rejectInvalidCredentials();
     }
 
     const founderRank = existingUser.isEarlyMember

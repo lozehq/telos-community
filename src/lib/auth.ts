@@ -19,10 +19,28 @@ type SessionTokenPayload = {
   role?: UserRole;
 };
 
+const MINIMUM_AUTH_SECRET_LENGTH = 32;
+// Stable, clearly-insecure fallback used ONLY in non-production so local
+// development works without any setup. Never reachable in production.
+const DEVELOPMENT_AUTH_SECRET = "telos-dev-only-insecure-secret-do-not-use";
+
 function getAuthSecretKey() {
-  const secretValue =
-    process.env.AUTH_SECRET ??
-    "telos-dev-secret-change-me-in-production-32chars";
+  const secretValue = process.env.AUTH_SECRET;
+  const isStrongEnough =
+    typeof secretValue === "string" &&
+    secretValue.length >= MINIMUM_AUTH_SECRET_LENGTH;
+
+  if (!isStrongEnough) {
+    // Fail closed in production: a missing/weak secret lets anyone forge a
+    // session JWT (and thus impersonate an admin), so refuse to run instead.
+    if (process.env.NODE_ENV === "production") {
+      throw new Error(
+        `AUTH_SECRET 缺失或过短：生产环境必须设置至少 ${MINIMUM_AUTH_SECRET_LENGTH} 字符的强随机密钥`,
+      );
+    }
+    return new TextEncoder().encode(DEVELOPMENT_AUTH_SECRET);
+  }
+
   return new TextEncoder().encode(secretValue);
 }
 
