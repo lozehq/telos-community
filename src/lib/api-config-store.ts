@@ -1,6 +1,7 @@
 import { getRedis } from "@/lib/redis";
 import {
   buildDefaultModelConfigs,
+  mergeUpstreamModels,
   type ModelConfig,
 } from "@/data/api-models";
 
@@ -103,4 +104,62 @@ export async function setDefaultQuotaCredits(credits: number): Promise<number> {
   const safe = Number.isFinite(credits) && credits >= 0 ? credits : 0;
   await redis.set(DEFAULT_QUOTA_KEY, safe);
   return safe;
+}
+
+export type UpstreamSyncResult = {
+  added: string[];
+  removed: string[];
+  total: number;
+  models: ModelConfig[];
+};
+
+/**
+ * Pull the upstream `/v1/models` list and align the stored catalog to it.
+ *
+ * Existing entries (and their admin-edited prices / enabled flags) are
+ * preserved by id. New upstream ids are appended with default pricing. When
+ * `prune` is true (default), local ids the upstream no longer lists — e.g.
+ * duplicate aliases or retired models — are removed so the catalog matches
+ * upstream 1:1. Returns which ids were added/removed.
+ */
+export async function syncModelsFromUpstream(options?: {
+  prune?: boolean;
+}): Promise<UpstreamSyncResult> {
+  const prune = options?.prune ?? true;
+  const { baseUrl, apiKey } = await getUpstreamConfig();
+  if (!baseUrl) {
+    throw new Error("UPSTREAM_NOT_CONFIGURED");
+  }
+
+  const response = await fetch(`${baseUrl}/v1/models`, {
+    headers: apiKey ? { authorization: `Bearer ${apiKey}` } : undefined,
+    // Never cache a model-list probe; we want the live upstream state.
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`UPSTREAM_MODELS_HTTP_${response.status}`);
+  }
+
+  const payload = (await response.json()) as {
+    data?: Array<{ id: string; display_name?: string; max_tokens?: number }>;
+  };
+  const upstreamModels = Array.isArray(payload.data) ? payload.data : [];
+
+  const existing = await getModelConfigs();
+  const existingIds = new Set(existing.map((model) => model.id));
+  const merged = mergeUpstreamModels(existing, upstreamModels, { prune });
+  const mergedIds = new Set(merged.map((model) => model.id));
+
+  const added = merged
+    .filter((model) => !existingIds.has(model.id))
+    .map((model) => model.id);
+  const removed = existing
+    .filter((model) => !mergedIds.has(model.id))
+    .map((model) => model.id);
+
+  if (added.length > 0 || removed.length > 0) {
+    await setModelConfigs(merged);
+  }
+
+  return { added, removed, total: merged.length, models: merged };
 }

@@ -67,63 +67,31 @@ type SeedInput = {
   contextWindow: number;
 };
 
-/** Real models discovered on the upstream relay (2026-08 probe). */
+/**
+ * Real models exposed by the upstream relay `/v1/models` (2026-08 probe).
+ * Keep this list 1:1 with upstream ids — no aliases or synthetic variants — so
+ * the plaza mirrors exactly what can be called. Admins can re-align anytime via
+ * "同步上游模型" (which also prunes ids the upstream no longer lists).
+ */
 const SEED_INPUTS: SeedInput[] = [
   { id: "claude-sonnet-5", label: "Claude Sonnet 5", contextWindow: 1_000_000 },
-  {
-    id: "claude-sonnet-5-thinking",
-    label: "Claude Sonnet 5 (Thinking)",
-    contextWindow: 1_000_000,
-  },
   {
     id: "claude-sonnet-4-6",
     label: "Claude Sonnet 4.6",
     contextWindow: 1_000_000,
   },
-  {
-    id: "claude-sonnet-4-6-thinking",
-    label: "Claude Sonnet 4.6 (Thinking)",
-    contextWindow: 1_000_000,
-  },
   { id: "claude-sonnet-4-5", label: "Claude Sonnet 4.5", contextWindow: 200_000 },
-  {
-    id: "claude-sonnet-4-5-thinking",
-    label: "Claude Sonnet 4.5 (Thinking)",
-    contextWindow: 200_000,
-  },
   { id: "claude-opus-4-8", label: "Claude Opus 4.8", contextWindow: 1_000_000 },
-  {
-    id: "claude-opus-4-8-thinking",
-    label: "Claude Opus 4.8 (Thinking)",
-    contextWindow: 1_000_000,
-  },
   { id: "claude-opus-4-6", label: "Claude Opus 4.6", contextWindow: 1_000_000 },
-  {
-    id: "claude-opus-4-6-thinking",
-    label: "Claude Opus 4.6 (Thinking)",
-    contextWindow: 1_000_000,
-  },
   { id: "claude-opus-4-5", label: "Claude Opus 4.5", contextWindow: 200_000 },
-  {
-    id: "claude-opus-4-5-thinking",
-    label: "Claude Opus 4.5 (Thinking)",
-    contextWindow: 200_000,
-  },
   { id: "claude-haiku-4-5", label: "Claude Haiku 4.5", contextWindow: 200_000 },
-  {
-    id: "claude-haiku-4-5-thinking",
-    label: "Claude Haiku 4.5 (Thinking)",
-    contextWindow: 200_000,
-  },
-  { id: "claude-4.6-sonnet", label: "Claude 4.6 Sonnet", contextWindow: 1_000_000 },
-  { id: "claude-4.6-opus", label: "Claude 4.6 Opus", contextWindow: 1_000_000 },
-  { id: "claude-4.5-haiku", label: "Claude 4.5 Haiku", contextWindow: 200_000 },
   {
     id: "google/gemma-4-26B-A4B-it",
     label: "Gemma 4 26B",
     contextWindow: 100_000,
   },
   { id: "zai-org/GLM-5.2", label: "GLM-5.2", contextWindow: 256_000 },
+  { id: "Kimi-K3", label: "Kimi K3", contextWindow: 256_000 },
   { id: "qwen3-8b", label: "Qwen3 8B", contextWindow: 32_000 },
 ];
 
@@ -167,21 +135,31 @@ export function buildDefaultModelConfigs(): ModelConfig[] {
   });
 }
 
+export type UpstreamModel = {
+  id: string;
+  display_name?: string;
+  max_tokens?: number;
+};
+
 /**
  * Merge an upstream `/v1/models` list into an existing config set:
  * - keep admin edits for models already present
  * - append newly discovered upstream models with default pricing
+ * - when `prune` is true, drop local models the upstream no longer lists
+ *   (removes stale aliases / retired ids so the catalog matches upstream 1:1),
+ *   while preserving upstream ordering.
  */
 export function mergeUpstreamModels(
   existing: ModelConfig[],
-  upstream: Array<{ id: string; display_name?: string; max_tokens?: number }>,
+  upstream: UpstreamModel[],
+  options?: { prune?: boolean },
 ): ModelConfig[] {
   const byId = new Map(existing.map((model) => [model.id, model]));
-  for (const remote of upstream) {
-    if (byId.has(remote.id)) continue;
+
+  function toConfig(remote: UpstreamModel): ModelConfig {
     const brandId = resolveBrandId(remote.id);
     const price = defaultPriceFor(remote.id);
-    byId.set(remote.id, {
+    return {
       id: remote.id,
       label: remote.display_name || remote.id,
       brandId,
@@ -193,7 +171,18 @@ export function mergeUpstreamModels(
       outputPrice: price.outputPrice,
       cachePrice: price.cachePrice,
       description: "",
-    });
+    };
+  }
+
+  if (options?.prune) {
+    // Rebuild strictly from the upstream list (upstream order), reusing any
+    // existing local config — and its admin edits — where the id matches.
+    return upstream.map((remote) => byId.get(remote.id) ?? toConfig(remote));
+  }
+
+  for (const remote of upstream) {
+    if (byId.has(remote.id)) continue;
+    byId.set(remote.id, toConfig(remote));
   }
   return [...byId.values()];
 }

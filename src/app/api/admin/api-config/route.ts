@@ -7,6 +7,7 @@ import {
   setModelConfigs,
   setUpstreamConfig,
   setDefaultQuotaCredits,
+  syncModelsFromUpstream,
 } from "@/lib/api-config-store";
 import type { ModelConfig } from "@/data/api-models";
 
@@ -15,6 +16,7 @@ export const runtime = "nodejs";
 /**
  * GET  -> current upstream config + model catalog + default quota (admin only)
  * POST -> save any subset of { upstream, models, defaultQuota }
+ * PUT  -> sync catalog from upstream /v1/models (append newly added models)
  */
 export async function GET() {
   const admin = await requireAdminUser();
@@ -28,7 +30,16 @@ export async function GET() {
     getDefaultQuotaCredits(),
   ]);
 
-  return NextResponse.json({ upstream, models, defaultQuota });
+  // Never return the upstream API key to the browser; expose only whether one
+  // is configured so the admin UI can show status without leaking the secret.
+  return NextResponse.json({
+    upstream: {
+      baseUrl: upstream.baseUrl,
+      apiKeyConfigured: Boolean(upstream.apiKey),
+    },
+    models,
+    defaultQuota,
+  });
 }
 
 export async function POST(request: Request) {
@@ -60,5 +71,24 @@ export async function POST(request: Request) {
   } catch (error) {
     console.error("[admin/api-config] POST failed", error);
     return NextResponse.json({ error: "保存失败" }, { status: 500 });
+  }
+}
+
+export async function PUT() {
+  const admin = await requireAdminUser();
+  if (!admin) {
+    return NextResponse.json({ error: "无权限" }, { status: 403 });
+  }
+
+  try {
+    const { added, removed, total, models } = await syncModelsFromUpstream();
+    return NextResponse.json({ ok: true, added, removed, total, models });
+  } catch (error) {
+    console.error("[admin/api-config] PUT (sync) failed", error);
+    const message =
+      error instanceof Error && error.message === "UPSTREAM_NOT_CONFIGURED"
+        ? "上游未配置，无法同步"
+        : "同步上游模型失败";
+    return NextResponse.json({ error: message }, { status: 502 });
   }
 }

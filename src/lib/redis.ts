@@ -185,25 +185,76 @@ class InMemoryRedis implements RedisLike {
  */
 class NativeRedis implements RedisLike {
   private readonly client: NativeRedisClient;
+  /**
+   * Used whenever the native connection is not ready (e.g. local dev without a
+   * Redis running, or a transient outage). Keeps the app serving instead of
+   * throwing MaxRetriesPerRequestError. When the connection recovers we resume
+   * using the real Redis automatically.
+   */
+  private readonly fallback = new InMemoryRedis();
+  private hasWarnedUnavailable = false;
 
   constructor(url: string) {
     this.client = new NativeRedisClient(url, {
-      // Keep the connection resilient across transient network blips and
-      // never let a single request hang forever waiting to reconnect.
-      maxRetriesPerRequest: 3,
+      // Fail fast instead of hanging when Redis is down: don't queue commands
+      // while offline, and cap connect time. Individual commands then either
+      // succeed against a ready connection or fall back to in-memory.
+      maxRetriesPerRequest: 1,
+      connectTimeout: 3000,
+      enableOfflineQueue: false,
       enableReadyCheck: true,
-      retryStrategy: (attempt) => Math.min(attempt * 200, 2000),
+      // Keep trying to (re)connect in the background so we auto-recover, but
+      // back off so we don't spin hot when Redis is absent.
+      retryStrategy: (attempt) => Math.min(attempt * 300, 5000),
     });
 
     // ioredis emits 'error' on the client; without a listener Node treats it as
     // an unhandled exception and crashes the process on a dropped connection.
     this.client.on("error", (error) => {
-      console.error("[redis] native connection error:", error);
+      this.warnUnavailableOnce(error);
     });
   }
 
+  private warnUnavailableOnce(error: unknown): void {
+    if (this.hasWarnedUnavailable) return;
+    this.hasWarnedUnavailable = true;
+    const detail = error instanceof Error ? error.message : String(error);
+    console.warn(
+      `[redis] native Redis unavailable — using in-memory store (NOT durable) until it recovers. Detail: ${detail}`,
+    );
+  }
+
+  /** True only when the socket is connected and ready for commands. */
+  private get isReady(): boolean {
+    return this.client.status === "ready";
+  }
+
+  /**
+   * Run a command against the real Redis when it's ready, otherwise (or on a
+   * connection-level failure) transparently use the in-memory fallback so the
+   * request never 500s on a missing/blipping Redis.
+   */
+  private async run<T>(
+    nativeOp: () => Promise<T>,
+    fallbackOp: () => Promise<T>,
+  ): Promise<T> {
+    if (!this.isReady) {
+      this.warnUnavailableOnce("connection not ready");
+      return fallbackOp();
+    }
+    try {
+      return await nativeOp();
+    } catch (error) {
+      this.warnUnavailableOnce(error);
+      return fallbackOp();
+    }
+  }
+
   async get<T = unknown>(key: string): Promise<T | null> {
-    return deserialize<T>(await this.client.get(key));
+    return this.run(
+      async () => deserialize<T>(await this.client.get(key)),
+      () => this.fallback.get<T>(key),
+    );
   }
 
   async set(
@@ -212,42 +263,66 @@ class NativeRedis implements RedisLike {
     options?: { ex?: number },
   ): Promise<unknown> {
     const payload = serialize(value);
-    if (typeof options?.ex === "number") {
-      return this.client.set(key, payload, "EX", options.ex);
-    }
-    return this.client.set(key, payload);
+    return this.run(
+      () =>
+        typeof options?.ex === "number"
+          ? this.client.set(key, payload, "EX", options.ex)
+          : this.client.set(key, payload),
+      () => this.fallback.set(key, value, options),
+    );
   }
 
   async del(...keys: string[]): Promise<number> {
     if (keys.length === 0) return 0;
-    return this.client.del(...keys);
+    return this.run(
+      () => this.client.del(...keys),
+      () => this.fallback.del(...keys),
+    );
   }
 
   async incrbyfloat(key: string, increment: number): Promise<number> {
-    return Number(await this.client.incrbyfloat(key, increment));
+    return this.run(
+      async () => Number(await this.client.incrbyfloat(key, increment)),
+      () => this.fallback.incrbyfloat(key, increment),
+    );
   }
 
   async sadd(key: string, ...members: string[]): Promise<number> {
     if (members.length === 0) return 0;
-    return this.client.sadd(key, ...members);
+    return this.run(
+      () => this.client.sadd(key, ...members),
+      () => this.fallback.sadd(key, ...members),
+    );
   }
 
   async srem(key: string, ...members: string[]): Promise<number> {
     if (members.length === 0) return 0;
-    return this.client.srem(key, ...members);
+    return this.run(
+      () => this.client.srem(key, ...members),
+      () => this.fallback.srem(key, ...members),
+    );
   }
 
   async smembers(key: string): Promise<string[]> {
-    return this.client.smembers(key);
+    return this.run(
+      () => this.client.smembers(key),
+      () => this.fallback.smembers(key),
+    );
   }
 
   async lpush(key: string, ...values: unknown[]): Promise<number> {
     if (values.length === 0) return 0;
-    return this.client.lpush(key, ...values.map(serialize));
+    return this.run(
+      () => this.client.lpush(key, ...values.map(serialize)),
+      () => this.fallback.lpush(key, ...values),
+    );
   }
 
   async ltrim(key: string, start: number, stop: number): Promise<unknown> {
-    return this.client.ltrim(key, start, stop);
+    return this.run(
+      () => this.client.ltrim(key, start, stop),
+      () => this.fallback.ltrim(key, start, stop),
+    );
   }
 
   async lrange<T = unknown>(
@@ -255,8 +330,13 @@ class NativeRedis implements RedisLike {
     start: number,
     stop: number,
   ): Promise<T[]> {
-    const raw = await this.client.lrange(key, start, stop);
-    return raw.map((item) => deserialize<T>(item) as T);
+    return this.run(
+      async () => {
+        const raw = await this.client.lrange(key, start, stop);
+        return raw.map((item) => deserialize<T>(item) as T);
+      },
+      () => this.fallback.lrange<T>(key, start, stop),
+    );
   }
 }
 

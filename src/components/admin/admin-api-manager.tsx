@@ -46,6 +46,7 @@ export function AdminApiManager({ overview, defaultQuota, users }: Props) {
 
   const [savingConfig, setSavingConfig] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState("");
 
   function updateModel(index: number, patch: Partial<ModelConfig>) {
@@ -97,6 +98,46 @@ export function AdminApiManager({ overview, defaultQuota, users }: Props) {
       setMessage("网络异常");
     } finally {
       setChecking(false);
+    }
+  }
+
+  async function syncFromUpstream() {
+    setSyncing(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/admin/api-config", { method: "PUT" });
+      const data = (await response.json().catch(() => ({}))) as {
+        added?: string[];
+        removed?: string[];
+        total?: number;
+        models?: ModelConfig[];
+        error?: string;
+      };
+      if (response.ok) {
+        if (Array.isArray(data.models)) {
+          setModels(data.models);
+        }
+        const addedCount = data.added?.length ?? 0;
+        const removedCount = data.removed?.length ?? 0;
+        const parts: string[] = [];
+        if (addedCount > 0) {
+          parts.push(`新增 ${addedCount} 个（${data.added?.join("、")}）`);
+        }
+        if (removedCount > 0) {
+          parts.push(`移除 ${removedCount} 个（${data.removed?.join("、")}）`);
+        }
+        setMessage(
+          parts.length > 0
+            ? `已与上游对齐：${parts.join("；")}，现共 ${data.total} 个模型`
+            : `已是最新：与上游一致，共 ${data.total} 个模型`,
+        );
+      } else {
+        setMessage(data.error ?? "同步失败");
+      }
+    } catch {
+      setMessage("网络异常");
+    } finally {
+      setSyncing(false);
     }
   }
 
@@ -178,6 +219,14 @@ export function AdminApiManager({ overview, defaultQuota, users }: Props) {
               <RefreshCw className="size-4" />
             )}
             全部检测
+          </Button>
+          <Button variant="outline" onClick={syncFromUpstream} disabled={syncing}>
+            {syncing ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <RefreshCw className="size-4" />
+            )}
+            同步上游模型
           </Button>
         </div>
       </section>
