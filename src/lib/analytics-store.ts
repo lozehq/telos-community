@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { promises as fileSystem } from "node:fs";
 import { getDataDirectoryPath, readJsonFile, writeJsonFile } from "@/lib/json-store";
+import { lookupGeo } from "@/lib/geoip";
 
 export type PageViewRecord = {
   id: string;
@@ -83,6 +84,22 @@ export async function recordPageView(input: {
 }): Promise<void> {
   try {
     const rawIp = (input.ip ?? "unknown").trim() || "unknown";
+
+    // Geo from edge headers (Vercel/Cloudflare) when present; otherwise resolve
+    // it ourselves from the real IP with the offline GeoIP dataset. This is
+    // what makes region/city work on a self-hosted (nginx) deployment.
+    let country = (input.country ?? "").trim();
+    let region = (input.region ?? "").trim();
+    let city = (input.city ?? "").trim();
+    if (!country) {
+      const geo = lookupGeo(rawIp);
+      if (geo) {
+        country = geo.country;
+        region = geo.region;
+        city = geo.city;
+      }
+    }
+
     const database = await readAnalyticsDatabase();
     const record: PageViewRecord = {
       id: randomUUID(),
@@ -90,9 +107,9 @@ export async function recordPageView(input: {
       method: (input.method ?? "GET").toUpperCase(),
       ip: maskIpAddress(rawIp),
       ipHash: hashIpAddress(rawIp),
-      country: (input.country ?? "").toUpperCase().slice(0, 8) || "—",
-      region: (input.region ?? "").slice(0, 64) || "—",
-      city: (input.city ?? "").slice(0, 64) || "—",
+      country: country.slice(0, 32) || "—",
+      region: region.slice(0, 64) || "—",
+      city: city.slice(0, 64) || "—",
       userAgent: (input.userAgent ?? "").slice(0, 300),
       referer: (input.referer ?? "").slice(0, 500),
       createdAt: new Date().toISOString(),
