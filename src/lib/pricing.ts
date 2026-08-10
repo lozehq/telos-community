@@ -59,6 +59,12 @@ export function formatCredits(credits: number): string {
  */
 const DEFAULT_MAX_OUTPUT_TOKENS = 4096;
 const CHARS_PER_TOKEN_ESTIMATE = 4;
+// Cap the output tokens used for the up-front HOLD only. Clients often send a
+// huge `max_tokens` (e.g. 32k+) they never actually reach, which would lock an
+// oversized reservation; if a request is later interrupted this inflates spend.
+// The final charge always uses REAL usage, so capping the hold never
+// under-charges a completed request — it just bounds the pre-authorization.
+const RESERVE_OUTPUT_TOKEN_CAP = 8192;
 
 function estimateInputTokens(body: Record<string, unknown>): number {
   try {
@@ -104,7 +110,12 @@ export function estimateMaxCost(
   }
 
   const inputTokens = estimateInputTokens(body);
-  const outputTokens = estimateMaxOutputTokens(body, model);
+  // Bound the HOLD's output estimate so an oversized max_tokens can't lock a
+  // huge reservation. Final settlement still charges real usage.
+  const outputTokens = Math.min(
+    estimateMaxOutputTokens(body, model),
+    RESERVE_OUTPUT_TOKEN_CAP,
+  );
   const cost = computeCost(model, { inputTokens, outputTokens });
   return Number.isFinite(cost) && cost > 0 ? cost : 0;
 }

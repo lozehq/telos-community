@@ -294,49 +294,90 @@ export async function proxyAndMeter(options: {
     });
   }
 
-  // Streaming: tee-scan usage while forwarding bytes unchanged.
+  // Streaming: forward bytes unchanged while scanning usage. We pump the
+  // upstream reader ourselves (instead of TransformStream.flush) so settlement
+  // runs on EVERY terminal outcome — normal end, upstream error, AND client
+  // disconnect/cancel. Relying on flush() alone leaked the reservation whenever
+  // the client aborted the stream (common with Claude Code), because flush is
+  // not called on cancel.
   const usage = emptyUsage();
   const decoder = new TextDecoder();
   let scanBuffer = "";
+  const upstreamBody = upstreamResponse.body;
 
-  const meteringStream = new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      controller.enqueue(chunk); // forward untouched
-      scanBuffer += decoder.decode(chunk, { stream: true });
-      const lines = scanBuffer.split("\n");
-      scanBuffer = lines.pop() ?? "";
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed.startsWith("data:")) continue;
-        const payload = trimmed.slice(5).trim();
-        if (!payload || payload === "[DONE]") continue;
-        try {
-          absorbUsage(usage, JSON.parse(payload), endpoint);
-        } catch {
-          // ignore partial/non-JSON data lines
+  // Settle exactly once. On a cancel/error mid-stream we charge the real usage
+  // scanned so far if any; otherwise we refund (a stream aborted before any
+  // billable output must not keep the large up-front hold).
+  let settled = false;
+  async function settleOnce(reason: "end" | "aborted"): Promise<void> {
+    if (settled) return;
+    settled = true;
+    const metered = isMetered(model, usage);
+    const outcome: SettlementOutcome =
+      reason === "end"
+        ? metered
+          ? "metered"
+          : "unmetered"
+        : metered
+          ? "metered"
+          : "failed";
+    await finalizeUsage({
+      userId,
+      model,
+      endpoint,
+      usage,
+      reservedCredits,
+      outcome,
+      audit,
+    }).catch(() => {});
+  }
+
+  function scan(chunk: Uint8Array): void {
+    scanBuffer += decoder.decode(chunk, { stream: true });
+    const lines = scanBuffer.split("\n");
+    scanBuffer = lines.pop() ?? "";
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith("data:")) continue;
+      const payload = trimmed.slice(5).trim();
+      if (!payload || payload === "[DONE]") continue;
+      try {
+        absorbUsage(usage, JSON.parse(payload), endpoint);
+      } catch {
+        // ignore partial/non-JSON data lines
+      }
+    }
+  }
+
+  const forwarded = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const reader = upstreamBody.getReader();
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          controller.enqueue(value);
+          scan(value);
         }
+        controller.close();
+        await settleOnce("end");
+      } catch {
+        // Upstream error or the consumer went away mid-read.
+        try {
+          controller.close();
+        } catch {
+          // already errored/closed
+        }
+        await settleOnce("aborted");
+      } finally {
+        reader.releaseLock();
       }
     },
-    async flush() {
-      // If we scanned real usage, charge it; otherwise keep the hold (a dropped
-      // stream must not be free). Reconciliation errors are swallowed so they
-      // never surface to the client mid-stream.
-      const outcome: SettlementOutcome = isMetered(model, usage)
-        ? "metered"
-        : "unmetered";
-      await finalizeUsage({
-        userId,
-        model,
-        endpoint,
-        usage,
-        reservedCredits,
-        outcome,
-        audit,
-      }).catch(() => {});
+    // Fires when the client disconnects / cancels the response stream.
+    async cancel() {
+      await settleOnce("aborted");
     },
   });
-
-  const forwarded = upstreamResponse.body.pipeThrough(meteringStream);
 
   return new Response(forwarded, {
     status: upstreamResponse.status,
