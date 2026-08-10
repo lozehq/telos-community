@@ -7,6 +7,7 @@ import {
   setModelConfigs,
   setUpstreamConfig,
   setDefaultQuotaCredits,
+  setPriceMultiplier,
   syncModelsFromUpstream,
 } from "@/lib/api-config-store";
 import type { ModelConfig } from "@/data/api-models";
@@ -14,9 +15,10 @@ import type { ModelConfig } from "@/data/api-models";
 export const runtime = "nodejs";
 
 /**
- * GET  -> current upstream config + model catalog + default quota (admin only)
- * POST -> save any subset of { upstream, models, defaultQuota }
- * PUT  -> sync catalog from upstream /v1/models (append newly added models)
+ * GET   -> current upstream config + model catalog + default quota + multiplier
+ * POST  -> save any subset of { upstream, models, defaultQuota }
+ * PUT   -> sync catalog from upstream /v1/models (append/prune)
+ * PATCH -> set the platform price multiplier and re-price the whole catalog
  */
 export async function GET() {
   const admin = await requireAdminUser();
@@ -90,5 +92,34 @@ export async function PUT() {
         ? "上游未配置，无法同步"
         : "同步上游模型失败";
     return NextResponse.json({ error: message }, { status: 502 });
+  }
+}
+
+export async function PATCH(request: Request) {
+  const admin = await requireAdminUser();
+  if (!admin) {
+    return NextResponse.json({ error: "无权限" }, { status: 403 });
+  }
+
+  const body = (await request.json().catch(() => ({}))) as {
+    priceMultiplier?: number;
+  };
+
+  const requested = body.priceMultiplier;
+  if (typeof requested !== "number" || !Number.isFinite(requested) || requested <= 0) {
+    return NextResponse.json(
+      { error: "倍率必须是大于 0 的数字" },
+      { status: 400 },
+    );
+  }
+  // Clamp to a sane range so a typo can't set absurd prices.
+  const clamped = Math.min(requested, 100);
+
+  try {
+    const { multiplier, models } = await setPriceMultiplier(clamped);
+    return NextResponse.json({ ok: true, multiplier, models });
+  } catch (error) {
+    console.error("[admin/api-config] PATCH (multiplier) failed", error);
+    return NextResponse.json({ error: "设置倍率失败" }, { status: 500 });
   }
 }

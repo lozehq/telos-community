@@ -18,7 +18,7 @@ import {
   getAnalyticsOverview,
   type AnalyticsOverview,
 } from "@/lib/analytics-store";
-import { getUpstreamConfig } from "@/lib/api-config-store";
+import { getUpstreamConfig, getPriceMultiplier } from "@/lib/api-config-store";
 import { getModelCards, type ModelCardView } from "@/lib/models-view";
 import { getDailyUsage } from "@/lib/quota-store";
 
@@ -83,17 +83,20 @@ export type AdminApiOverview = {
   models: ModelCardView[];
   dailyTokens: number;
   dailyCost: number;
+  priceMultiplier: number;
 };
 
 /**
  * Aggregate for the /admin/api page: upstream status, model catalog (with
- * pricing + health), and today's site-wide token/cost usage.
+ * pricing + health), the platform price multiplier, and today's site-wide
+ * token/cost usage.
  */
 export async function getAdminApiOverview(): Promise<AdminApiOverview> {
-  const [upstream, models, daily] = await Promise.all([
+  const [upstream, models, daily, priceMultiplier] = await Promise.all([
     getUpstreamConfig(),
     getModelCards({ enabledOnly: false }),
     getDailyUsage(),
+    getPriceMultiplier(),
   ]);
 
   return {
@@ -104,5 +107,6 @@ export async function getAdminApiOverview(): Promise<AdminApiOverview> {
     models,
     dailyTokens: daily.tokens,
     dailyCost: daily.cost,
+    priceMultiplier,
   };
 }

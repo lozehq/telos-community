@@ -2,6 +2,8 @@ import { getRedis } from "@/lib/redis";
 import {
   buildDefaultModelConfigs,
   mergeUpstreamModels,
+  repriceModels,
+  DEFAULT_PRICE_MULTIPLIER,
   type ModelConfig,
 } from "@/data/api-models";
 
@@ -14,6 +16,7 @@ import {
 const UPSTREAM_KEY = "config:upstream";
 const MODELS_KEY = "config:models";
 const DEFAULT_QUOTA_KEY = "config:defaultQuota";
+const PRICE_MULTIPLIER_KEY = "config:priceMultiplier";
 
 export type UpstreamConfig = {
   baseUrl: string;
@@ -162,4 +165,42 @@ export async function syncModelsFromUpstream(options?: {
   }
 
   return { added, removed, total: merged.length, models: merged };
+}
+
+/**
+ * The platform price multiplier: effective per-model prices = base vendor rate
+ * × this value. Stored in Redis so admins can tune credit burn rate live;
+ * falls back to {@link DEFAULT_PRICE_MULTIPLIER}.
+ */
+export async function getPriceMultiplier(): Promise<number> {
+  const redis = getRedis();
+  const stored = await redis.get<number>(PRICE_MULTIPLIER_KEY);
+  if (typeof stored === "number" && Number.isFinite(stored) && stored > 0) {
+    return stored;
+  }
+  return DEFAULT_PRICE_MULTIPLIER;
+}
+
+export type ApplyMultiplierResult = {
+  multiplier: number;
+  models: ModelConfig[];
+};
+
+/**
+ * Set the platform price multiplier and re-price the whole catalog to
+ * `basePrice × multiplier` in one atomic admin action. Because prices are
+ * always derived from the stable base anchor (never the current price),
+ * applying a multiplier is idempotent and never compounds.
+ */
+export async function setPriceMultiplier(
+  multiplier: number,
+): Promise<ApplyMultiplierResult> {
+  const safe =
+    Number.isFinite(multiplier) && multiplier > 0 ? multiplier : DEFAULT_PRICE_MULTIPLIER;
+  const redis = getRedis();
+  const models = await getModelConfigs();
+  const repriced = repriceModels(models, safe);
+  await redis.set(PRICE_MULTIPLIER_KEY, safe);
+  await setModelConfigs(repriced);
+  return { multiplier: safe, models: repriced };
 }

@@ -7,7 +7,12 @@ export type ModelBilling = "token" | "request";
  * Redis (`config:models`); this file is only the initial seed / default catalog.
  *
  * Price units:
- * - inputPrice / outputPrice / cachePrice: USD per 1,000,000 tokens
+ * - inputPrice / outputPrice / cachePrice: USD per 1,000,000 tokens (the
+ *   EFFECTIVE prices actually charged = base price × platform multiplier)
+ * - baseInputPrice / baseOutputPrice / baseCachePrice: the real vendor list
+ *   price anchor (USD / 1M tokens). The platform multiplier is always applied
+ *   to these, so changing the multiplier never compounds — effective price is
+ *   recomputed from the base each time.
  * - requestPrice: USD per request (used when billing === "request")
  */
 export type ModelConfig = {
@@ -21,6 +26,9 @@ export type ModelConfig = {
   inputPrice?: number;
   outputPrice?: number;
   cachePrice?: number;
+  baseInputPrice?: number;
+  baseOutputPrice?: number;
+  baseCachePrice?: number;
   requestPrice?: number;
   description?: string;
 };
@@ -96,54 +104,124 @@ const SEED_INPUTS: SeedInput[] = [
 ];
 
 /**
- * Default per-model prices (USD / 1M tokens). Rough tiers by family; admins can
- * override anything in /admin/api. Opus > Sonnet > Haiku > open models.
- *
- * Prices = real vendor list price (USD / 1M tokens) × PLATFORM_PRICE_MULTIPLIER.
- * Real base tiers:
+ * Default platform price multiplier applied on top of the real vendor base
+ * price. Admin-overridable at runtime via `config:priceMultiplier`.
+ */
+export const DEFAULT_PRICE_MULTIPLIER = 5;
+
+export type PriceTriple = {
+  inputPrice: number;
+  outputPrice: number;
+  cachePrice: number;
+};
+
+/**
+ * Real vendor list price anchor (USD / 1M tokens) by model family. The platform
+ * multiplier is applied ON TOP of this; this is never multiplied itself, so it
+ * stays a stable base regardless of how many times the multiplier changes.
  *   Opus   $15 / $75   (Claude 3 Opus)
  *   Sonnet $3  / $15    (Claude 3.5 Sonnet)
  *   Haiku  $0.8 / $4    (Claude 3.5 Haiku)
  *   open   $0.2 / $0.6  (hosted open-weight)
  * Cache is priced at ~10% of the input rate.
  */
-const PLATFORM_PRICE_MULTIPLIER = 5;
-
-function defaultPriceFor(modelId: string): {
-  inputPrice: number;
-  outputPrice: number;
-  cachePrice: number;
-} {
+export function basePriceFor(modelId: string): PriceTriple {
   const id = modelId.toLowerCase();
-  const scale = (input: number, output: number, cache: number) => ({
-    inputPrice: input * PLATFORM_PRICE_MULTIPLIER,
-    outputPrice: output * PLATFORM_PRICE_MULTIPLIER,
-    cachePrice: cache * PLATFORM_PRICE_MULTIPLIER,
-  });
-  if (id.includes("opus")) return scale(15, 75, 1.5);
-  if (id.includes("sonnet")) return scale(3, 15, 0.3);
-  if (id.includes("haiku")) return scale(0.8, 4, 0.08);
+  if (id.includes("opus"))
+    return { inputPrice: 15, outputPrice: 75, cachePrice: 1.5 };
+  if (id.includes("sonnet"))
+    return { inputPrice: 3, outputPrice: 15, cachePrice: 0.3 };
+  if (id.includes("haiku"))
+    return { inputPrice: 0.8, outputPrice: 4, cachePrice: 0.08 };
   // open-weight / small models
-  return scale(0.2, 0.6, 0.02);
+  return { inputPrice: 0.2, outputPrice: 0.6, cachePrice: 0.02 };
+}
+
+/** Round to at most 4 decimals to avoid float noise in stored/displayed prices. */
+function roundPrice(value: number): number {
+  return Math.round(value * 10000) / 10000;
+}
+
+/** Apply a multiplier to a base price triple, producing effective prices. */
+export function applyMultiplier(
+  base: PriceTriple,
+  multiplier: number,
+): PriceTriple {
+  const safe = Number.isFinite(multiplier) && multiplier > 0 ? multiplier : 1;
+  return {
+    inputPrice: roundPrice(base.inputPrice * safe),
+    outputPrice: roundPrice(base.outputPrice * safe),
+    cachePrice: roundPrice(base.cachePrice * safe),
+  };
+}
+
+/** A fresh model config carrying BOTH the base anchor and the effective price. */
+function buildModelConfig(input: {
+  id: string;
+  label: string;
+  contextWindow: number;
+}): ModelConfig {
+  const brandId = resolveBrandId(input.id);
+  const base = basePriceFor(input.id);
+  const effective = applyMultiplier(base, DEFAULT_PRICE_MULTIPLIER);
+  return {
+    id: input.id,
+    label: input.label,
+    brandId,
+    provider: providerFor(brandId),
+    contextWindow: input.contextWindow,
+    enabled: true,
+    billing: "token",
+    inputPrice: effective.inputPrice,
+    outputPrice: effective.outputPrice,
+    cachePrice: effective.cachePrice,
+    baseInputPrice: base.inputPrice,
+    baseOutputPrice: base.outputPrice,
+    baseCachePrice: base.cachePrice,
+    description: "",
+  } satisfies ModelConfig;
 }
 
 export function buildDefaultModelConfigs(): ModelConfig[] {
-  return SEED_INPUTS.map((seed) => {
-    const brandId = resolveBrandId(seed.id);
-    const price = defaultPriceFor(seed.id);
+  return SEED_INPUTS.map((seed) => buildModelConfig(seed));
+}
+
+/**
+ * The base price anchor for a model: prefer stored base prices, else infer from
+ * the family tier. Lets us re-derive effective prices for older entries that
+ * were stored before base prices existed.
+ */
+export function resolveBasePrice(model: ModelConfig): PriceTriple {
+  const inferred = basePriceFor(model.id);
+  return {
+    inputPrice: model.baseInputPrice ?? inferred.inputPrice,
+    outputPrice: model.baseOutputPrice ?? inferred.outputPrice,
+    cachePrice: model.baseCachePrice ?? inferred.cachePrice,
+  };
+}
+
+/**
+ * Re-price every token-billed model to `basePrice × multiplier`, backfilling
+ * base prices from the family tier for older entries that lack them. Per-request
+ * models are left untouched. Pure function — returns a new array.
+ */
+export function repriceModels(
+  models: ModelConfig[],
+  multiplier: number,
+): ModelConfig[] {
+  return models.map((model) => {
+    if (model.billing === "request") return model;
+    const base = resolveBasePrice(model);
+    const effective = applyMultiplier(base, multiplier);
     return {
-      id: seed.id,
-      label: seed.label,
-      brandId,
-      provider: providerFor(brandId),
-      contextWindow: seed.contextWindow,
-      enabled: true,
-      billing: "token",
-      inputPrice: price.inputPrice,
-      outputPrice: price.outputPrice,
-      cachePrice: price.cachePrice,
-      description: "",
-    } satisfies ModelConfig;
+      ...model,
+      baseInputPrice: base.inputPrice,
+      baseOutputPrice: base.outputPrice,
+      baseCachePrice: base.cachePrice,
+      inputPrice: effective.inputPrice,
+      outputPrice: effective.outputPrice,
+      cachePrice: effective.cachePrice,
+    };
   });
 }
 
@@ -169,20 +247,13 @@ export function mergeUpstreamModels(
   const byId = new Map(existing.map((model) => [model.id, model]));
 
   function toConfig(remote: UpstreamModel): ModelConfig {
-    const brandId = resolveBrandId(remote.id);
-    const price = defaultPriceFor(remote.id);
+    // Carry both the base anchor and effective price for new upstream models.
     return {
-      id: remote.id,
-      label: remote.display_name || remote.id,
-      brandId,
-      provider: providerFor(brandId),
-      contextWindow: remote.max_tokens ?? 0,
-      enabled: true,
-      billing: "token",
-      inputPrice: price.inputPrice,
-      outputPrice: price.outputPrice,
-      cachePrice: price.cachePrice,
-      description: "",
+      ...buildModelConfig({
+        id: remote.id,
+        label: remote.display_name || remote.id,
+        contextWindow: remote.max_tokens ?? 0,
+      }),
     };
   }
 

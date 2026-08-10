@@ -9,6 +9,7 @@ import type { ModelConfig } from "@/data/api-models";
 import type { AdminApiOverview } from "@/lib/admin";
 import type { AdminUserListItem } from "@/lib/user-store";
 import { formatCredits } from "@/lib/pricing";
+import { cn } from "@/lib/utils";
 
 type Props = {
   overview: AdminApiOverview;
@@ -47,6 +48,10 @@ export function AdminApiManager({ overview, defaultQuota, users }: Props) {
   const [savingConfig, setSavingConfig] = useState(false);
   const [checking, setChecking] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [priceMultiplier, setPriceMultiplier] = useState(
+    overview.priceMultiplier,
+  );
+  const [applyingMultiplier, setApplyingMultiplier] = useState(false);
   const [message, setMessage] = useState("");
 
   function updateModel(index: number, patch: Partial<ModelConfig>) {
@@ -141,6 +146,40 @@ export function AdminApiManager({ overview, defaultQuota, users }: Props) {
     }
   }
 
+  async function applyPriceMultiplier() {
+    setApplyingMultiplier(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/admin/api-config", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ priceMultiplier }),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        multiplier?: number;
+        models?: ModelConfig[];
+        error?: string;
+      };
+      if (response.ok) {
+        if (Array.isArray(data.models)) {
+          setModels(data.models);
+        }
+        if (typeof data.multiplier === "number") {
+          setPriceMultiplier(data.multiplier);
+        }
+        setMessage(
+          `已应用 ×${data.multiplier} 倍率：全部模型价格已按“真实价 × ${data.multiplier}”更新`,
+        );
+      } else {
+        setMessage(data.error ?? "设置倍率失败");
+      }
+    } catch {
+      setMessage("网络异常");
+    } finally {
+      setApplyingMultiplier(false);
+    }
+  }
+
   return (
     <div className="space-y-8">
       <div>
@@ -227,6 +266,60 @@ export function AdminApiManager({ overview, defaultQuota, users }: Props) {
               <RefreshCw className="size-4" />
             )}
             同步上游模型
+          </Button>
+        </div>
+      </section>
+
+      {/* Platform price multiplier (credit burn rate) */}
+      <section className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
+        <h2 className="text-sm font-semibold text-neutral-900">消耗倍率</h2>
+        <p className="mt-1 text-xs text-neutral-500">
+          所有模型价格 = 真实厂商价 × 倍率。倍率越大，额度消耗越快。一键应用到全部模型（基于基础价重算，不会叠加）。
+        </p>
+        <div className="mt-4 flex flex-wrap items-end gap-3">
+          <label className="space-y-1.5">
+            <span className="text-xs text-neutral-500">当前倍率</span>
+            <div className="flex items-center gap-1.5">
+              <span className="text-sm text-neutral-400">×</span>
+              <Input
+                type="number"
+                step="0.5"
+                min="0.1"
+                value={priceMultiplier}
+                onChange={(event) =>
+                  setPriceMultiplier(Number(event.target.value))
+                }
+                className="w-28"
+              />
+            </div>
+          </label>
+          <div className="flex flex-wrap gap-1.5">
+            {[1, 3, 5, 10].map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => setPriceMultiplier(preset)}
+                className={cn(
+                  "rounded-md border px-2.5 py-1 text-xs transition",
+                  priceMultiplier === preset
+                    ? "border-violet-500 bg-violet-50 text-violet-700"
+                    : "border-neutral-200 text-neutral-600 hover:bg-neutral-50",
+                )}
+              >
+                ×{preset}
+              </button>
+            ))}
+          </div>
+          <Button
+            onClick={applyPriceMultiplier}
+            disabled={applyingMultiplier || !(priceMultiplier > 0)}
+          >
+            {applyingMultiplier ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Save className="size-4" />
+            )}
+            一键应用倍率
           </Button>
         </div>
       </section>
