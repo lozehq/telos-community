@@ -52,7 +52,7 @@ import { EarlyMemberBadge } from "@/components/early-member-badge";
 import { TelosLogo } from "@/components/telos-logo";
 import type { PublicUserProfile } from "@/lib/user-store";
 
-export const productLinks: NavItemType[] = [
+export const labLinks: NavItemType[] = [
   {
     title: "模型广场",
     href: "#models",
@@ -243,14 +243,14 @@ function DesktopMenu() {
           <NavigationMenuContent>
             <div className="grid w-full md:w-4xl md:grid-cols-[1fr_.30fr]">
               <ul className="grid grow gap-4 p-4 md:grid-cols-3 md:border-r">
-                {productLinks.slice(0, 3).map((link) => (
+                {labLinks.slice(0, 3).map((link) => (
                   <li key={link.href}>
                     <NavGridCard link={link} />
                   </li>
                 ))}
               </ul>
               <ul className="space-y-1 p-4">
-                {productLinks.slice(3).map((link) => (
+                {labLinks.slice(3).map((link) => (
                   <li key={link.href}>
                     <NavSmallItem
                       item={link}
@@ -319,7 +319,7 @@ function MobileNav({
     {
       id: "product",
       name: "产品",
-      list: productLinks,
+      list: labLinks,
     },
     {
       id: "company",
