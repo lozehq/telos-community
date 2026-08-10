@@ -1,6 +1,7 @@
 import { getRedis } from "@/lib/redis";
 import { getDefaultQuotaCredits } from "@/lib/api-config-store";
 import { isAdminUserById } from "@/lib/user-store";
+import { recordApiCall } from "@/lib/api-audit-store";
 
 /**
  * Per-user credit quota + usage logging.
@@ -49,6 +50,11 @@ export type UsageLogEntry = {
   outputTokens: number;
   totalTokens: number;
   cost: number;
+  // Audit context (optional; present for real relay calls). Lets the admin
+  // audit view attribute each call to an API key and a real client IP.
+  keyId?: string;
+  keyPrefix?: string;
+  ip?: string;
 };
 
 /**
@@ -232,6 +238,23 @@ export async function settleReservation(
     }
 
     await bumpModelCall(entry.model);
+
+    // Audit trail: attribute this call to its API key + real client IP so the
+    // admin can see which key from which IP used which model, how many times,
+    // and how much it cost. Best-effort; never blocks settlement.
+    await recordApiCall({
+      ts: entry.ts,
+      keyId: entry.keyId ?? "",
+      keyPrefix: entry.keyPrefix ?? "",
+      userId,
+      ip: entry.ip ?? "unknown",
+      model: entry.model,
+      endpoint: entry.endpoint,
+      inputTokens: entry.inputTokens,
+      outputTokens: entry.outputTokens,
+      totalTokens: entry.totalTokens,
+      cost: finalCharge,
+    });
   } catch (error) {
     console.warn("[quota-store] settleReservation failed", error);
   }

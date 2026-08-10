@@ -2,9 +2,20 @@ import {
   countEarlyMembers,
   countUsers,
   countUsersCreatedSince,
+  findUsersByIds,
   listUsersForAdmin,
   type AdminUserListItem,
 } from "@/lib/user-store";
+import {
+  getKeyAudit,
+  getIpAudit,
+  getModelAudit,
+  getRecentApiCalls,
+  type ApiCallAudit,
+  type IpAuditRow,
+  type KeyAuditRow,
+  type ModelAuditRow,
+} from "@/lib/api-audit-store";
 import {
   countPosts,
   countPostsCreatedSince,
@@ -108,5 +119,64 @@ export async function getAdminApiOverview(): Promise<AdminApiOverview> {
     dailyTokens: daily.tokens,
     dailyCost: daily.cost,
     priceMultiplier,
+  };
+}
+
+/** Owner (email/displayName) attached to an audit row for readable display. */
+type WithOwner = { email: string; displayName: string };
+
+export type ApiUsageAudit = {
+  totals: { calls: number; totalTokens: number; cost: number };
+  keys: Array<KeyAuditRow & WithOwner>;
+  ips: IpAuditRow[];
+  models: ModelAuditRow[];
+  recent: Array<ApiCallAudit & WithOwner>;
+};
+
+/**
+ * Aggregate for the /admin/api-usage page: complete lifetime totals per API
+ * key, per client IP, and per model, plus the most recent individual calls —
+ * each enriched with the owning user's email/name for readability.
+ */
+export async function getApiUsageAudit(): Promise<ApiUsageAudit> {
+  const [keys, ips, models, recent] = await Promise.all([
+    getKeyAudit(),
+    getIpAudit(),
+    getModelAudit(),
+    getRecentApiCalls(300),
+  ]);
+
+  const userIds = [
+    ...new Set(
+      [...keys.map((k) => k.userId), ...recent.map((r) => r.userId)].filter(
+        Boolean,
+      ),
+    ),
+  ];
+  const usersById = await findUsersByIds(userIds);
+  const ownerFor = (userId: string): WithOwner => {
+    const user = usersById.get(userId);
+    return {
+      email: user?.email ?? "",
+      displayName: user?.displayName ?? "",
+    };
+  };
+
+  // Lifetime totals summed from the per-model aggregates (exact, never capped).
+  const totals = models.reduce(
+    (acc, model) => ({
+      calls: acc.calls + model.count,
+      totalTokens: acc.totalTokens + model.totalTokens,
+      cost: acc.cost + model.cost,
+    }),
+    { calls: 0, totalTokens: 0, cost: 0 },
+  );
+
+  return {
+    totals,
+    keys: keys.map((row) => ({ ...row, ...ownerFor(row.userId) })),
+    ips,
+    models,
+    recent: recent.map((row) => ({ ...row, ...ownerFor(row.userId) })),
   };
 }

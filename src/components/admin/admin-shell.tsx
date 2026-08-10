@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Activity,
   BarChart3,
   FileText,
   KeyRound,
@@ -17,6 +18,12 @@ const ADMIN_NAV_ITEMS = [
   { href: "/admin/users", label: "用户", icon: Users, exact: false },
   { href: "/admin/content", label: "内容", icon: FileText, exact: false },
   { href: "/admin/api", label: "API 服务", icon: KeyRound, exact: false },
+  {
+    href: "/admin/api-usage",
+    label: "API 审计",
+    icon: Activity,
+    exact: false,
+  },
   { href: "/admin/analytics", label: "访问分析", icon: BarChart3, exact: false },
 ] as const;
 

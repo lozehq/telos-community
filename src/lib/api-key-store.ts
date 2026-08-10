@@ -30,6 +30,7 @@ export type ApiKeyRecord = {
 export type ApiKeyLookup = {
   keyId: string;
   userId: string;
+  keyPrefix: string;
 };
 
 export function hashApiKey(rawKey: string): string {
@@ -63,7 +64,10 @@ export async function createApiKey(
     revoked: false,
   };
 
-  await redis.set(hashLookupKey(hash), { keyId, userId } satisfies ApiKeyLookup);
+  await redis.set(
+    hashLookupKey(hash),
+    { keyId, userId, keyPrefix: prefix } satisfies ApiKeyLookup,
+  );
   await redis.set(metaKey(keyId), record);
   await redis.sadd(userKeysKey(userId), keyId);
   // Store hash on the record's side channel so revoke can remove the lookup.
@@ -109,7 +113,13 @@ export async function resolveApiKey(
     .set(metaKey(lookup.keyId), { ...record, lastUsedAt: new Date().toISOString() })
     .catch(() => {});
 
-  return lookup;
+  // Prefer the display prefix from the meta record; the lookup blob written by
+  // older versions may not carry it.
+  return {
+    keyId: lookup.keyId,
+    userId: lookup.userId,
+    keyPrefix: record.prefix ?? lookup.keyPrefix ?? "",
+  };
 }
 
 /**

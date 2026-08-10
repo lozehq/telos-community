@@ -1,5 +1,6 @@
 import { authenticateApiRequest } from "@/lib/api-auth";
 import { proxyAndMeter } from "@/lib/upstream-proxy";
+import { extractClientIp } from "@/lib/api-audit-store";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -37,6 +38,9 @@ export async function POST(request: Request) {
   return proxyAndMeter({
     endpoint: "openai",
     userId: auth.userId,
+    keyId: auth.keyId,
+    keyPrefix: auth.keyPrefix,
+    ip: extractClientIp(request.headers),
     model: auth.model,
     body,
     stream,

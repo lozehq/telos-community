@@ -18,6 +18,8 @@ import type { ModelConfig } from "@/data/api-models";
 export type ApiAuthSuccess = {
   ok: true;
   userId: string;
+  keyId: string;
+  keyPrefix: string;
   model: ModelConfig;
   reservedCredits: number;
 };
@@ -103,6 +105,8 @@ export async function authenticateApiRequest(
   return {
     ok: true,
     userId: lookup.userId,
+    keyId: lookup.keyId,
+    keyPrefix: lookup.keyPrefix,
     model,
     reservedCredits: reservation.reservedCredits,
   };

@@ -22,6 +22,13 @@ import {
 
 export type ProxyEndpoint = "anthropic" | "openai";
 
+/** Who/where a call came from, for the admin audit trail. */
+type AuditContext = {
+  keyId: string;
+  keyPrefix: string;
+  ip: string;
+};
+
 type UsageAccumulator = {
   inputTokens: number;
   outputTokens: number;
@@ -35,6 +42,7 @@ function emptyUsage(): UsageAccumulator {
 function zeroUsageEntry(
   model: ModelConfig,
   endpoint: ProxyEndpoint,
+  audit: AuditContext,
 ): UsageLogEntry {
   return {
     ts: Date.now(),
@@ -44,6 +52,9 @@ function zeroUsageEntry(
     outputTokens: 0,
     totalTokens: 0,
     cost: 0,
+    keyId: audit.keyId,
+    keyPrefix: audit.keyPrefix,
+    ip: audit.ip,
   };
 }
 
@@ -138,8 +149,10 @@ async function finalizeUsage(options: {
   usage: UsageAccumulator;
   reservedCredits: number;
   outcome: SettlementOutcome;
+  audit: AuditContext;
 }): Promise<void> {
-  const { userId, model, endpoint, usage, reservedCredits, outcome } = options;
+  const { userId, model, endpoint, usage, reservedCredits, outcome, audit } =
+    options;
   const tokenUsage: TokenUsage = {
     inputTokens: usage.inputTokens,
     outputTokens: usage.outputTokens,
@@ -158,6 +171,9 @@ async function finalizeUsage(options: {
       outputTokens: usage.outputTokens,
       totalTokens,
       cost,
+      keyId: audit.keyId,
+      keyPrefix: audit.keyPrefix,
+      ip: audit.ip,
     },
     outcome,
   );
@@ -170,6 +186,9 @@ async function finalizeUsage(options: {
 export async function proxyAndMeter(options: {
   endpoint: ProxyEndpoint;
   userId: string;
+  keyId: string;
+  keyPrefix: string;
+  ip: string;
   model: ModelConfig;
   body: Record<string, unknown>;
   stream: boolean;
@@ -178,6 +197,11 @@ export async function proxyAndMeter(options: {
 }): Promise<Response> {
   const { endpoint, userId, model, stream, incomingHeaders, reservedCredits } =
     options;
+  const audit: AuditContext = {
+    keyId: options.keyId,
+    keyPrefix: options.keyPrefix,
+    ip: options.ip,
+  };
   const { baseUrl, apiKey } = await getUpstreamConfig();
 
   if (!baseUrl || !apiKey) {
@@ -185,7 +209,7 @@ export async function proxyAndMeter(options: {
     await settleReservation(
       userId,
       reservedCredits,
-      zeroUsageEntry(model, endpoint),
+      zeroUsageEntry(model, endpoint, audit),
       "failed",
     );
     return Response.json(
@@ -219,7 +243,7 @@ export async function proxyAndMeter(options: {
     await settleReservation(
       userId,
       reservedCredits,
-      zeroUsageEntry(model, endpoint),
+      zeroUsageEntry(model, endpoint, audit),
       "failed",
     );
     return Response.json(
@@ -249,13 +273,14 @@ export async function proxyAndMeter(options: {
         usage,
         reservedCredits,
         outcome,
+        audit,
       });
     } else {
       // Upstream returned an error status → refund the entire hold.
       await settleReservation(
         userId,
         reservedCredits,
-        zeroUsageEntry(model, endpoint),
+        zeroUsageEntry(model, endpoint, audit),
         "failed",
       );
     }
@@ -306,6 +331,7 @@ export async function proxyAndMeter(options: {
         usage,
         reservedCredits,
         outcome,
+        audit,
       }).catch(() => {});
     },
   });
