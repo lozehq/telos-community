@@ -1,133 +1,134 @@
 import Link from "next/link";
+import {
+  Users,
+  Sparkles,
+  FileText,
+  ImageIcon,
+  Eye,
+  Fingerprint,
+  ArrowRight,
+} from "lucide-react";
 import { getAdminDashboardStats } from "@/lib/admin";
+import { StatCard } from "@/components/admin/stat-card";
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardAction,
+  CardContent,
+} from "@/components/ui/card";
+import { AreaChart, BarList } from "@/components/ui/mini-chart";
 
-function StatCard({
-  label,
-  value,
-  hint,
-}: {
-  label: string;
-  value: string | number;
-  hint?: string;
-}) {
-  return (
-    <div className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
-      <p className="text-xs font-medium tracking-wide text-neutral-400 uppercase">
-        {label}
-      </p>
-      <p className="mt-2 text-3xl font-semibold tracking-tight text-neutral-900">
-        {value}
-      </p>
-      {hint ? <p className="mt-1 text-xs text-neutral-400">{hint}</p> : null}
-    </div>
-  );
+function formatNumber(value: number): string {
+  return new Intl.NumberFormat("en-US").format(Math.round(value));
 }
 
 export default async function AdminDashboardPage() {
   const stats = await getAdminDashboardStats();
-  const maxDaily = Math.max(
-    1,
-    ...stats.analytics.dailyPageViews.map((item) => item.count),
-  );
+  const dailySeries = stats.analytics.dailyPageViews.map((item) => ({
+    label: item.date.slice(5),
+    value: item.count,
+  }));
+  const countrySeries = stats.analytics.topCountries
+    .slice(0, 6)
+    .map((item) => ({ label: item.country, value: item.count }));
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-neutral-950">
-          总览
-        </h1>
-        <p className="mt-1 text-sm text-neutral-500">
+        <h2 className="text-xl font-semibold tracking-tight text-neutral-950">
+          运营总览
+        </h2>
+        <p className="mt-1 text-sm text-muted-foreground">
           业务指标 + 访问概览。细粒度漏斗请看 PostHog / Vercel Analytics。
         </p>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {/* KPI tiles */}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
         <StatCard
           label="注册用户"
-          value={stats.totalUsers}
-          hint={`近 7 日 +${stats.newUsersLast7Days}`}
+          value={formatNumber(stats.totalUsers)}
+          sub={`近 7 日 +${stats.newUsersLast7Days}`}
+          icon={Users}
+          accent="violet"
         />
-        <StatCard label="创始成员" value={stats.earlyMembers} />
+        <StatCard
+          label="创始成员"
+          value={formatNumber(stats.earlyMembers)}
+          icon={Sparkles}
+          accent="amber"
+        />
         <StatCard
           label="帖子"
-          value={stats.totalPosts}
-          hint={`近 7 日 +${stats.newPostsLast7Days}`}
+          value={formatNumber(stats.totalPosts)}
+          sub={`近 7 日 +${stats.newPostsLast7Days}`}
+          icon={FileText}
+          accent="sky"
         />
-        <StatCard label="作品" value={stats.totalWorks} />
+        <StatCard
+          label="作品"
+          value={formatNumber(stats.totalWorks)}
+          icon={ImageIcon}
+          accent="emerald"
+        />
         <StatCard
           label="页面访问 (PV)"
-          value={stats.analytics.totalPageViews}
-          hint={`24h ${stats.analytics.pageViewsLast24Hours} · 7d ${stats.analytics.pageViewsLast7Days}`}
+          value={formatNumber(stats.analytics.totalPageViews)}
+          sub={`24h ${stats.analytics.pageViewsLast24Hours} · 7d ${stats.analytics.pageViewsLast7Days}`}
+          icon={Eye}
+          accent="neutral"
         />
         <StatCard
           label="约独立访客"
-          value={stats.analytics.uniqueVisitorsApprox}
-          hint="按 IP hash 去重"
+          value={formatNumber(stats.analytics.uniqueVisitorsApprox)}
+          sub="按 IP hash 去重"
+          icon={Fingerprint}
+          accent="violet"
         />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-sm font-semibold text-neutral-900">
-              近 7 日访问
-            </h2>
-            <Link
-              href="/admin/analytics"
-              className="text-xs font-medium text-violet-600 hover:text-violet-700"
-            >
-              查看明细 →
-            </Link>
-          </div>
-          <div className="mt-5 flex h-36 items-end gap-2">
-            {stats.analytics.dailyPageViews.map((day) => (
-              <div
-                key={day.date}
-                className="flex flex-1 flex-col items-center gap-2"
+      {/* Trend + geo */}
+      <div className="grid gap-4 lg:grid-cols-5">
+        <Card className="lg:col-span-3">
+          <CardHeader>
+            <CardTitle>近 7 日访问趋势</CardTitle>
+            <CardAction>
+              <Link
+                href="/admin/analytics"
+                className="inline-flex items-center gap-1 text-xs font-medium text-violet-600 hover:text-violet-700"
               >
-                <div
-                  className="w-full rounded-t-md bg-violet-500/90"
-                  style={{
-                    height: `${Math.max(6, (day.count / maxDaily) * 100)}%`,
-                  }}
-                  title={`${day.date}: ${day.count}`}
-                />
-                <span className="text-[10px] text-neutral-400">
-                  {day.date.slice(5)}
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
+                查看明细 <ArrowRight className="size-3" />
+              </Link>
+            </CardAction>
+          </CardHeader>
+          <CardContent>
+            <AreaChart data={dailySeries} />
+          </CardContent>
+        </Card>
 
-        <section className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
-          <h2 className="text-sm font-semibold text-neutral-900">地域 Top</h2>
-          <ul className="mt-4 space-y-2">
-            {stats.analytics.topCountries.length === 0 ? (
-              <li className="text-sm text-neutral-400">暂无访问数据</li>
-            ) : (
-              stats.analytics.topCountries.slice(0, 6).map((item) => (
-                <li
-                  key={item.country}
-                  className="flex items-center justify-between text-sm"
-                >
-                  <span className="font-medium text-neutral-700">
-                    {item.country}
-                  </span>
-                  <span className="tabular-nums text-neutral-400">
-                    {item.count}
-                  </span>
-                </li>
-              ))
-            )}
-          </ul>
-        </section>
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <CardTitle>地域 Top</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <BarList
+              data={countrySeries}
+              emptyText="暂无访问数据"
+              valueFormatter={formatNumber}
+            />
+          </CardContent>
+        </Card>
       </div>
 
-      <section className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
-        <p className="font-medium">存储说明</p>
-        <p className="mt-1 text-amber-800/90">{stats.analytics.storageNote}</p>
-      </section>
+      <Card className="border-amber-200 bg-amber-50/60">
+        <CardContent>
+          <p className="text-sm font-medium text-amber-900">存储说明</p>
+          <p className="mt-1 text-sm text-amber-800/90">
+            {stats.analytics.storageNote}
+          </p>
+        </CardContent>
+      </Card>
     </div>
   );
 }

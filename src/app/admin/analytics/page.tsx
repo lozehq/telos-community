@@ -1,182 +1,196 @@
+import { Eye, Fingerprint, Clock, CalendarDays } from "lucide-react";
 import { getAnalyticsOverview } from "@/lib/analytics-store";
+import { StatCard } from "@/components/admin/stat-card";
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardContent,
+} from "@/components/ui/card";
+import { AreaChart, BarList } from "@/components/ui/mini-chart";
+import {
+  Table,
+  TableHeader,
+  TableBody,
+  TableRow,
+  TableHead,
+  TableCell,
+  TableEmpty,
+} from "@/components/ui/table";
+
+export const dynamic = "force-dynamic";
+
+function formatNumber(value: number): string {
+  return new Intl.NumberFormat("en-US").format(Math.round(value));
+}
 
 export default async function AdminAnalyticsPage() {
   const analytics = await getAnalyticsOverview({ recentLimit: 80 });
   const posthogHost =
     process.env.NEXT_PUBLIC_POSTHOG_HOST || "https://us.i.posthog.com";
-  const posthogKey = process.env.NEXT_PUBLIC_POSTHOG_KEY;
-  const hasPosthog = Boolean(posthogKey);
+  const hasPosthog = Boolean(process.env.NEXT_PUBLIC_POSTHOG_KEY);
+
+  const dailySeries = analytics.dailyPageViews.map((item) => ({
+    label: item.date.slice(5),
+    value: item.count,
+  }));
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-neutral-950">
+        <h2 className="text-xl font-semibold tracking-tight text-neutral-950">
           访问分析
-        </h1>
-        <p className="mt-1 text-sm text-neutral-500">
-          自建日志（IP 脱敏 + 地域）+ 外部 PostHog / Vercel Analytics。
+        </h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          自建日志（IP 脱敏 + 离线 GeoIP 地域）+ 外部 PostHog / Vercel Analytics。
         </p>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {[
-          { label: "总 PV", value: analytics.totalPageViews },
-          { label: "约 UV", value: analytics.uniqueVisitorsApprox },
-          { label: "24h PV", value: analytics.pageViewsLast24Hours },
-          { label: "7d PV", value: analytics.pageViewsLast7Days },
-        ].map((card) => (
-          <div
-            key={card.label}
-            className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm"
-          >
-            <p className="text-xs text-neutral-400 uppercase">{card.label}</p>
-            <p className="mt-1 text-2xl font-semibold tabular-nums">
-              {card.value}
-            </p>
-          </div>
-        ))}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatCard
+          label="总 PV"
+          value={formatNumber(analytics.totalPageViews)}
+          icon={Eye}
+          accent="violet"
+        />
+        <StatCard
+          label="约 UV"
+          value={formatNumber(analytics.uniqueVisitorsApprox)}
+          icon={Fingerprint}
+          accent="emerald"
+        />
+        <StatCard
+          label="24h PV"
+          value={formatNumber(analytics.pageViewsLast24Hours)}
+          icon={Clock}
+          accent="sky"
+        />
+        <StatCard
+          label="7d PV"
+          value={formatNumber(analytics.pageViewsLast7Days)}
+          icon={CalendarDays}
+          accent="amber"
+        />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <section className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
-          <h2 className="text-sm font-semibold">热门路径</h2>
-          <ul className="mt-3 space-y-2 text-sm">
-            {analytics.topPaths.length === 0 ? (
-              <li className="text-neutral-400">暂无数据</li>
-            ) : (
-              analytics.topPaths.map((item) => (
-                <li
-                  key={item.path}
-                  className="flex justify-between gap-3"
-                >
-                  <span className="truncate font-mono text-xs text-neutral-700">
-                    {item.path}
-                  </span>
-                  <span className="tabular-nums text-neutral-400">
-                    {item.count}
-                  </span>
-                </li>
-              ))
-            )}
-          </ul>
-        </section>
+      <Card>
+        <CardHeader>
+          <CardTitle>近 7 日访问趋势</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <AreaChart data={dailySeries} />
+        </CardContent>
+      </Card>
 
-        <section className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
-          <h2 className="text-sm font-semibold">国家 / 地区</h2>
-          <ul className="mt-3 space-y-2 text-sm">
-            {analytics.topCountries.length === 0 ? (
-              <li className="text-neutral-400">暂无数据（本地开发常无 geo）</li>
-            ) : (
-              analytics.topCountries.map((item) => (
-                <li
-                  key={item.country}
-                  className="flex justify-between gap-3"
-                >
-                  <span className="font-medium">{item.country}</span>
-                  <span className="tabular-nums text-neutral-400">
-                    {item.count}
-                  </span>
-                </li>
-              ))
-            )}
-          </ul>
-        </section>
-
-        <section className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
-          <h2 className="text-sm font-semibold">城市</h2>
-          <ul className="mt-3 space-y-2 text-sm">
-            {analytics.topCities.length === 0 ? (
-              <li className="text-neutral-400">暂无数据</li>
-            ) : (
-              analytics.topCities.map((item) => (
-                <li
-                  key={item.label}
-                  className="flex justify-between gap-3"
-                >
-                  <span className="truncate">{item.label}</span>
-                  <span className="tabular-nums text-neutral-400">
-                    {item.count}
-                  </span>
-                </li>
-              ))
-            )}
-          </ul>
-        </section>
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card>
+          <CardHeader>
+            <CardTitle>热门路径</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <BarList
+              data={analytics.topPaths.map((item) => ({
+                label: item.path,
+                value: item.count,
+              }))}
+              valueFormatter={formatNumber}
+            />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>国家 / 地区</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <BarList
+              data={analytics.topCountries.map((item) => ({
+                label: item.country,
+                value: item.count,
+              }))}
+              valueFormatter={formatNumber}
+              emptyText="暂无数据（本地开发常无 geo）"
+            />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>城市</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <BarList
+              data={analytics.topCities.map((item) => ({
+                label: item.label,
+                value: item.count,
+              }))}
+              valueFormatter={formatNumber}
+            />
+          </CardContent>
+        </Card>
       </div>
 
-      <section className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm">
-        <div className="border-b border-neutral-100 px-5 py-4">
-          <h2 className="text-sm font-semibold text-neutral-900">
-            最近访问明细
-          </h2>
-          <p className="mt-1 text-xs text-neutral-400">
-            IP 已脱敏；完整漏斗请用 PostHog。{analytics.storageNote}
-          </p>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="min-w-full text-left text-sm">
-            <thead className="border-b border-neutral-100 bg-neutral-50 text-xs text-neutral-400 uppercase">
-              <tr>
-                <th className="px-4 py-3 font-medium">时间</th>
-                <th className="px-4 py-3 font-medium">路径</th>
-                <th className="px-4 py-3 font-medium">IP</th>
-                <th className="px-4 py-3 font-medium">地域</th>
-                <th className="px-4 py-3 font-medium">来路</th>
-              </tr>
-            </thead>
-            <tbody>
+      <Card>
+        <CardHeader>
+          <CardTitle>最近访问明细</CardTitle>
+        </CardHeader>
+        <CardContent className="px-0 pb-0">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>时间</TableHead>
+                <TableHead>路径</TableHead>
+                <TableHead>IP</TableHead>
+                <TableHead>地域</TableHead>
+                <TableHead>来路</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {analytics.recentPageViews.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={5}
-                    className="px-4 py-10 text-center text-neutral-400"
-                  >
-                    还没有访问记录。打开前台页面后刷新本页。
-                  </td>
-                </tr>
+                <TableEmpty colSpan={5}>
+                  还没有访问记录。打开前台页面后刷新本页。
+                </TableEmpty>
               ) : (
                 analytics.recentPageViews.map((view) => (
-                  <tr
-                    key={view.id}
-                    className="border-b border-neutral-50 last:border-0"
-                  >
-                    <td className="px-4 py-3 whitespace-nowrap text-neutral-400">
-                      {new Date(view.createdAt).toLocaleString("zh-CN")}
-                    </td>
-                    <td className="px-4 py-3 font-mono text-xs text-neutral-800">
+                  <TableRow key={view.id}>
+                    <TableCell className="whitespace-nowrap text-muted-foreground">
+                      {new Date(view.createdAt).toLocaleString("zh-CN", {
+                        hour12: false,
+                      })}
+                    </TableCell>
+                    <TableCell className="font-mono text-xs text-neutral-800">
                       {view.path}
-                    </td>
-                    <td className="px-4 py-3 font-mono text-xs text-neutral-500">
+                    </TableCell>
+                    <TableCell className="font-mono text-xs text-muted-foreground">
                       {view.ip}
-                    </td>
-                    <td className="px-4 py-3 text-neutral-600">
+                    </TableCell>
+                    <TableCell className="text-neutral-600">
                       {[view.city, view.region, view.country]
                         .filter((part) => part && part !== "—")
                         .join(" · ") || "—"}
-                    </td>
-                    <td className="max-w-[12rem] truncate px-4 py-3 text-xs text-neutral-400">
+                    </TableCell>
+                    <TableCell className="max-w-[12rem] truncate text-xs text-muted-foreground">
                       {view.referer || "—"}
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))
               )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
 
-      <section className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
-        <h2 className="text-sm font-semibold text-neutral-900">
-          外部分析接入
-        </h2>
-        <ul className="mt-3 space-y-2 text-sm text-neutral-600">
-          <li>
-            <span className="font-medium text-neutral-900">Vercel Analytics</span>
+      <Card>
+        <CardHeader>
+          <CardTitle>外部分析接入</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2 text-sm text-neutral-600">
+          <p>
+            <span className="font-medium text-neutral-900">
+              Vercel Analytics
+            </span>
             ：项目开启 Web Analytics 后自动采集（组件已接入）。
-          </li>
-          <li>
-            <span className="font-medium text-neutral-900">PostHog</span>
-            ：
+          </p>
+          <p>
+            <span className="font-medium text-neutral-900">PostHog</span>：
             {hasPosthog ? (
               <>
                 已配置 Key。打开{" "}
@@ -195,17 +209,14 @@ export default async function AdminAnalyticsPage() {
                 在环境变量设置{" "}
                 <code className="rounded bg-neutral-100 px-1 text-xs">
                   NEXT_PUBLIC_POSTHOG_KEY
-                </code>{" "}
-                与可选{" "}
-                <code className="rounded bg-neutral-100 px-1 text-xs">
-                  NEXT_PUBLIC_POSTHOG_HOST
                 </code>
                 。
               </>
             )}
-          </li>
-        </ul>
-      </section>
+          </p>
+          <p className="text-xs text-muted-foreground">{analytics.storageNote}</p>
+        </CardContent>
+      </Card>
     </div>
   );
 }

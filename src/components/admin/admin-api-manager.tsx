@@ -1,9 +1,30 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, RefreshCw, Save } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { Loader2, Save, Activity, DownloadCloud } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Badge } from "@/components/ui/badge";
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+  CardFooter,
+} from "@/components/ui/card";
+import {
+  Table,
+  TableHeader,
+  TableBody,
+  TableRow,
+  TableHead,
+  TableCell,
+} from "@/components/ui/table";
+import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { ModelStatusBars } from "@/components/models/model-status-bars";
 import type { ModelConfig } from "@/data/api-models";
 import type { AdminApiOverview } from "@/lib/admin";
@@ -18,10 +39,13 @@ type Props = {
 };
 
 /**
- * Admin API management: upstream config, per-model pricing/enable, manual
- * health check, default quota, and per-user quota adjustment.
+ * Admin API management: upstream config, credit-burn multiplier, per-model
+ * pricing/enable, model health, and per-user quota. All writes toast their
+ * result and refresh server data; catalog-wide writes require confirmation.
  */
 export function AdminApiManager({ overview, defaultQuota, users }: Props) {
+  const router = useRouter();
+
   const [baseUrl, setBaseUrl] = useState(overview.upstreamBaseUrl);
   const [apiKey, setApiKey] = useState("");
   const [defaultQuotaCredits, setDefaultQuotaCredits] = useState(defaultQuota);
@@ -52,7 +76,10 @@ export function AdminApiManager({ overview, defaultQuota, users }: Props) {
     overview.priceMultiplier,
   );
   const [applyingMultiplier, setApplyingMultiplier] = useState(false);
-  const [message, setMessage] = useState("");
+  const [confirmSave, setConfirmSave] = useState(false);
+  const [confirmMultiplier, setConfirmMultiplier] = useState(false);
+
+  const enabledCount = models.filter((model) => model.enabled).length;
 
   function updateModel(index: number, patch: Partial<ModelConfig>) {
     setModels((prev) =>
@@ -61,15 +88,14 @@ export function AdminApiManager({ overview, defaultQuota, users }: Props) {
   }
 
   async function saveConfig() {
+    setConfirmSave(false);
     setSavingConfig(true);
-    setMessage("");
     try {
       const payload: {
         models: ModelConfig[];
         defaultQuota: number;
         upstream?: { baseUrl: string; apiKey: string };
       } = { models, defaultQuota: defaultQuotaCredits };
-      // Only send upstream if the admin typed something (avoid wiping the key).
       if (baseUrl || apiKey) {
         payload.upstream = { baseUrl, apiKey };
       }
@@ -78,10 +104,15 @@ export function AdminApiManager({ overview, defaultQuota, users }: Props) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      setMessage(response.ok ? "已保存" : "保存失败");
-      if (response.ok) setApiKey("");
+      if (response.ok) {
+        toast.success("配置已保存");
+        setApiKey("");
+        router.refresh();
+      } else {
+        toast.error("保存失败");
+      }
     } catch {
-      setMessage("网络异常");
+      toast.error("网络异常，请重试");
     } finally {
       setSavingConfig(false);
     }
@@ -89,18 +120,18 @@ export function AdminApiManager({ overview, defaultQuota, users }: Props) {
 
   async function runHealthCheck() {
     setChecking(true);
-    setMessage("");
     try {
       const response = await fetch("/api/admin/model-health", {
         method: "POST",
       });
       if (response.ok) {
-        setMessage("检测完成，刷新页面查看最新状态");
+        toast.success("模型检测完成");
+        router.refresh();
       } else {
-        setMessage("检测失败");
+        toast.error("检测失败");
       }
     } catch {
-      setMessage("网络异常");
+      toast.error("网络异常，请重试");
     } finally {
       setChecking(false);
     }
@@ -108,7 +139,6 @@ export function AdminApiManager({ overview, defaultQuota, users }: Props) {
 
   async function syncFromUpstream() {
     setSyncing(true);
-    setMessage("");
     try {
       const response = await fetch("/api/admin/api-config", { method: "PUT" });
       const data = (await response.json().catch(() => ({}))) as {
@@ -119,36 +149,30 @@ export function AdminApiManager({ overview, defaultQuota, users }: Props) {
         error?: string;
       };
       if (response.ok) {
-        if (Array.isArray(data.models)) {
-          setModels(data.models);
+        if (Array.isArray(data.models)) setModels(data.models);
+        const added = data.added?.length ?? 0;
+        const removed = data.removed?.length ?? 0;
+        if (added || removed) {
+          toast.success(
+            `已与上游对齐：新增 ${added} · 移除 ${removed}，现共 ${data.total} 个`,
+          );
+        } else {
+          toast.success(`已是最新：与上游一致，共 ${data.total} 个模型`);
         }
-        const addedCount = data.added?.length ?? 0;
-        const removedCount = data.removed?.length ?? 0;
-        const parts: string[] = [];
-        if (addedCount > 0) {
-          parts.push(`新增 ${addedCount} 个（${data.added?.join("、")}）`);
-        }
-        if (removedCount > 0) {
-          parts.push(`移除 ${removedCount} 个（${data.removed?.join("、")}）`);
-        }
-        setMessage(
-          parts.length > 0
-            ? `已与上游对齐：${parts.join("；")}，现共 ${data.total} 个模型`
-            : `已是最新：与上游一致，共 ${data.total} 个模型`,
-        );
+        router.refresh();
       } else {
-        setMessage(data.error ?? "同步失败");
+        toast.error(data.error ?? "同步失败");
       }
     } catch {
-      setMessage("网络异常");
+      toast.error("网络异常，请重试");
     } finally {
       setSyncing(false);
     }
   }
 
   async function applyPriceMultiplier() {
+    setConfirmMultiplier(false);
     setApplyingMultiplier(true);
-    setMessage("");
     try {
       const response = await fetch("/api/admin/api-config", {
         method: "PATCH",
@@ -161,58 +185,55 @@ export function AdminApiManager({ overview, defaultQuota, users }: Props) {
         error?: string;
       };
       if (response.ok) {
-        if (Array.isArray(data.models)) {
-          setModels(data.models);
-        }
-        if (typeof data.multiplier === "number") {
+        if (Array.isArray(data.models)) setModels(data.models);
+        if (typeof data.multiplier === "number")
           setPriceMultiplier(data.multiplier);
-        }
-        setMessage(
-          `已应用 ×${data.multiplier} 倍率：全部模型价格已按“真实价 × ${data.multiplier}”更新`,
-        );
+        toast.success(`已按「真实价 × ${data.multiplier}」重算全部模型价格`);
+        router.refresh();
       } else {
-        setMessage(data.error ?? "设置倍率失败");
+        toast.error(data.error ?? "设置倍率失败");
       }
     } catch {
-      setMessage("网络异常");
+      toast.error("网络异常，请重试");
     } finally {
       setApplyingMultiplier(false);
     }
   }
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-neutral-950">
-          API 服务
-        </h1>
-        <p className="mt-1 text-sm text-neutral-500">
-          上游状态：
-          <span
-            className={
-              overview.upstreamConfigured
-                ? "font-medium text-emerald-600"
-                : "font-medium text-red-600"
-            }
-          >
-            {overview.upstreamConfigured ? "已配置" : "未配置"}
-          </span>
-          　·　今日 {overview.dailyTokens} tokens / {formatCredits(overview.dailyCost)} 额度
-        </p>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight text-neutral-950">
+            API 服务
+          </h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            上游状态：
+            <Badge
+              variant={overview.upstreamConfigured ? "success" : "danger"}
+              className="ml-1"
+            >
+              {overview.upstreamConfigured ? "已配置" : "未配置"}
+            </Badge>
+            <span className="ml-2 text-muted-foreground">
+              今日 {overview.dailyTokens} tokens ·{" "}
+              {formatCredits(overview.dailyCost)} 额度
+            </span>
+          </p>
+        </div>
       </div>
 
-      {message ? (
-        <p className="rounded-lg bg-neutral-900 px-3 py-2 text-sm text-white">
-          {message}
-        </p>
-      ) : null}
-
-      {/* Upstream + default quota */}
-      <section className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
-        <h2 className="text-sm font-semibold text-neutral-900">上游配置</h2>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+      {/* Upstream config */}
+      <Card>
+        <CardHeader>
+          <CardTitle>上游配置</CardTitle>
+          <CardDescription>
+            OpenAI / Anthropic 兼容中转地址与密钥；默认额度用于新注册用户。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4 sm:grid-cols-2">
           <label className="space-y-1.5">
-            <span className="text-xs text-neutral-500">上游 Base URL</span>
+            <span className="text-xs text-muted-foreground">上游 Base URL</span>
             <Input
               value={baseUrl}
               onChange={(event) => setBaseUrl(event.target.value)}
@@ -220,7 +241,7 @@ export function AdminApiManager({ overview, defaultQuota, users }: Props) {
             />
           </label>
           <label className="space-y-1.5">
-            <span className="text-xs text-neutral-500">
+            <span className="text-xs text-muted-foreground">
               上游 API Key（留空表示不修改）
             </span>
             <Input
@@ -231,7 +252,9 @@ export function AdminApiManager({ overview, defaultQuota, users }: Props) {
             />
           </label>
           <label className="space-y-1.5">
-            <span className="text-xs text-neutral-500">默认额度（新用户）</span>
+            <span className="text-xs text-muted-foreground">
+              默认额度（新用户）
+            </span>
             <Input
               type="number"
               step="0.5"
@@ -241,179 +264,199 @@ export function AdminApiManager({ overview, defaultQuota, users }: Props) {
               }
             />
           </label>
-        </div>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <Button onClick={saveConfig} disabled={savingConfig}>
+        </CardContent>
+        <CardFooter className="flex-wrap">
+          <Button onClick={() => setConfirmSave(true)} disabled={savingConfig}>
             {savingConfig ? (
-              <Loader2 className="size-4 animate-spin" />
+              <Loader2 className="animate-spin" />
             ) : (
-              <Save className="size-4" />
+              <Save />
             )}
             保存配置
           </Button>
-          <Button variant="outline" onClick={runHealthCheck} disabled={checking}>
-            {checking ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : (
-              <RefreshCw className="size-4" />
-            )}
+          <Button
+            variant="outline"
+            onClick={runHealthCheck}
+            disabled={checking}
+          >
+            {checking ? <Loader2 className="animate-spin" /> : <Activity />}
             全部检测
           </Button>
-          <Button variant="outline" onClick={syncFromUpstream} disabled={syncing}>
+          <Button
+            variant="outline"
+            onClick={syncFromUpstream}
+            disabled={syncing}
+          >
             {syncing ? (
-              <Loader2 className="size-4 animate-spin" />
+              <Loader2 className="animate-spin" />
             ) : (
-              <RefreshCw className="size-4" />
+              <DownloadCloud />
             )}
             同步上游模型
           </Button>
-        </div>
-      </section>
+        </CardFooter>
+      </Card>
 
-      {/* Platform price multiplier (credit burn rate) */}
-      <section className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
-        <h2 className="text-sm font-semibold text-neutral-900">消耗倍率</h2>
-        <p className="mt-1 text-xs text-neutral-500">
-          所有模型价格 = 真实厂商价 × 倍率。倍率越大，额度消耗越快。一键应用到全部模型（基于基础价重算，不会叠加）。
-        </p>
-        <div className="mt-4 flex flex-wrap items-end gap-3">
-          <label className="space-y-1.5">
-            <span className="text-xs text-neutral-500">当前倍率</span>
-            <div className="flex items-center gap-1.5">
-              <span className="text-sm text-neutral-400">×</span>
-              <Input
-                type="number"
-                step="0.5"
-                min="0.1"
-                value={priceMultiplier}
-                onChange={(event) =>
-                  setPriceMultiplier(Number(event.target.value))
-                }
-                className="w-28"
-              />
-            </div>
-          </label>
-          <div className="flex flex-wrap gap-1.5">
-            {[1, 3, 5, 10].map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => setPriceMultiplier(preset)}
-                className={cn(
-                  "rounded-md border px-2.5 py-1 text-xs transition",
-                  priceMultiplier === preset
-                    ? "border-violet-500 bg-violet-50 text-violet-700"
-                    : "border-neutral-200 text-neutral-600 hover:bg-neutral-50",
-                )}
-              >
-                ×{preset}
-              </button>
-            ))}
-          </div>
-          <Button
-            onClick={applyPriceMultiplier}
-            disabled={applyingMultiplier || !(priceMultiplier > 0)}
-          >
-            {applyingMultiplier ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : (
-              <Save className="size-4" />
-            )}
-            一键应用倍率
-          </Button>
-        </div>
-      </section>
-
-      {/* Per-model pricing table */}
-      <section className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm">
-        <div className="border-b border-neutral-100 px-5 py-3">
-          <h2 className="text-sm font-semibold text-neutral-900">
-            模型价格（{overview.enabledModelCount}/{overview.modelCount} 启用）
-          </h2>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="min-w-full text-left text-sm">
-            <thead className="border-b border-neutral-100 bg-neutral-50 text-xs text-neutral-400 uppercase">
-              <tr>
-                <th className="px-3 py-2 font-medium">模型</th>
-                <th className="px-3 py-2 font-medium">计费</th>
-                <th className="px-3 py-2 font-medium">输入</th>
-                <th className="px-3 py-2 font-medium">输出</th>
-                <th className="px-3 py-2 font-medium">缓存</th>
-                <th className="px-3 py-2 font-medium">按次价</th>
-                <th className="px-3 py-2 font-medium">状态</th>
-                <th className="px-3 py-2 font-medium">启用</th>
-              </tr>
-            </thead>
-            <tbody>
-              {models.map((model, index) => (
-                <tr
-                  key={model.id}
-                  className="border-b border-neutral-50 last:border-0"
+      {/* Multiplier */}
+      <Card>
+        <CardHeader>
+          <CardTitle>消耗倍率</CardTitle>
+          <CardDescription>
+            所有模型价格 = 真实厂商价 × 倍率。倍率越大额度消耗越快；基于基础价重算，不会叠加。
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="space-y-1.5">
+              <span className="text-xs text-muted-foreground">当前倍率</span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-sm text-muted-foreground">×</span>
+                <Input
+                  type="number"
+                  step="0.5"
+                  min="0.1"
+                  value={priceMultiplier}
+                  onChange={(event) =>
+                    setPriceMultiplier(Number(event.target.value))
+                  }
+                  className="w-28"
+                />
+              </div>
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {[1, 3, 5, 10].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setPriceMultiplier(preset)}
+                  className={cn(
+                    "rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors",
+                    priceMultiplier === preset
+                      ? "border-violet-500 bg-violet-50 text-violet-700"
+                      : "border-border text-neutral-600 hover:bg-neutral-50",
+                  )}
                 >
-                  <td className="px-3 py-2">
-                    <p className="font-medium text-neutral-900">{model.label}</p>
-                    <p className="font-mono text-[11px] text-neutral-400">
+                  ×{preset}
+                </button>
+              ))}
+            </div>
+            <Button
+              onClick={() => setConfirmMultiplier(true)}
+              disabled={applyingMultiplier || !(priceMultiplier > 0)}
+            >
+              {applyingMultiplier ? (
+                <Loader2 className="animate-spin" />
+              ) : (
+                <Save />
+              )}
+              一键应用倍率
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Model pricing table */}
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            模型价格
+            <Badge variant="secondary" className="ml-2">
+              {enabledCount}/{models.length} 启用
+            </Badge>
+          </CardTitle>
+          <CardDescription>
+            改动仅暂存于本页，点上方「保存配置」后才生效。价格单位：USD / 1M tokens。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="px-0 py-0">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>模型</TableHead>
+                <TableHead>计费</TableHead>
+                <TableHead>输入</TableHead>
+                <TableHead>输出</TableHead>
+                <TableHead>缓存</TableHead>
+                <TableHead>按次价</TableHead>
+                <TableHead>状态</TableHead>
+                <TableHead>启用</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {models.map((model, index) => (
+                <TableRow key={model.id}>
+                  <TableCell>
+                    <p className="font-medium text-neutral-900">
+                      {model.label}
+                    </p>
+                    <p className="font-mono text-[11px] text-muted-foreground">
                       {model.id}
                     </p>
-                  </td>
-                  <td className="px-3 py-2">
-                    <select
+                  </TableCell>
+                  <TableCell>
+                    <Select
                       value={model.billing}
                       onChange={(event) =>
                         updateModel(index, {
                           billing: event.target.value as "token" | "request",
                         })
                       }
-                      className="rounded-md border border-neutral-200 px-2 py-1 text-xs"
+                      className="h-8 w-20"
+                      aria-label={`${model.label} 计费方式`}
                     >
                       <option value="token">按量</option>
                       <option value="request">按次</option>
-                    </select>
-                  </td>
-                  <td className="px-3 py-2">
+                    </Select>
+                  </TableCell>
+                  <TableCell>
                     <PriceInput
+                      label={`${model.label} 输入价`}
                       value={model.inputPrice}
                       onChange={(value) =>
                         updateModel(index, { inputPrice: value })
                       }
                     />
-                  </td>
-                  <td className="px-3 py-2">
+                  </TableCell>
+                  <TableCell>
                     <PriceInput
+                      label={`${model.label} 输出价`}
                       value={model.outputPrice}
                       onChange={(value) =>
                         updateModel(index, { outputPrice: value })
                       }
                     />
-                  </td>
-                  <td className="px-3 py-2">
+                  </TableCell>
+                  <TableCell>
                     <PriceInput
+                      label={`${model.label} 缓存价`}
                       value={model.cachePrice}
                       onChange={(value) =>
                         updateModel(index, { cachePrice: value })
                       }
                     />
-                  </td>
-                  <td className="px-3 py-2">
+                  </TableCell>
+                  <TableCell>
                     <PriceInput
+                      label={`${model.label} 按次价`}
                       value={model.requestPrice}
                       onChange={(value) =>
                         updateModel(index, { requestPrice: value })
                       }
                     />
-                  </td>
-                  <td className="px-3 py-2">
-                    <ModelStatusBars
-                      status={health[model.id]?.status ?? "unknown"}
-                    />
-                    <span className="ml-2 text-[11px] text-neutral-400">
-                      {health[model.id]?.latencyMs != null
-                        ? `${health[model.id]?.latencyMs}ms`
-                        : "—"}
-                    </span>
-                  </td>
-                  <td className="px-3 py-2">
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex items-center gap-2">
+                      <ModelStatusBars
+                        status={health[model.id]?.status ?? "unknown"}
+                      />
+                      <span className="text-[11px] text-muted-foreground">
+                        {health[model.id]?.latencyMs != null
+                          ? `${health[model.id]?.latencyMs}ms`
+                          : "—"}
+                      </span>
+                    </div>
+                  </TableCell>
+                  <TableCell>
                     <input
                       type="checkbox"
                       checked={model.enabled}
@@ -421,26 +464,52 @@ export function AdminApiManager({ overview, defaultQuota, users }: Props) {
                         updateModel(index, { enabled: event.target.checked })
                       }
                       className="size-4 accent-violet-600"
+                      aria-label={`${model.label} 启用`}
                     />
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
 
       {/* Per-user quota */}
-      <section className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm">
-        <div className="border-b border-neutral-100 px-5 py-3">
-          <h2 className="text-sm font-semibold text-neutral-900">用户额度</h2>
-        </div>
-        <div className="divide-y divide-neutral-100">
-          {users.map((user) => (
-            <UserQuotaRow key={user.id} user={user} />
-          ))}
-        </div>
-      </section>
+      <Card>
+        <CardHeader>
+          <CardTitle>用户额度</CardTitle>
+          <CardDescription>
+            逐个设置用户的总额度（credits）。修改立即生效。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="px-0 py-0">
+          <div className="divide-y divide-border">
+            {users.map((user) => (
+              <UserQuotaRow key={user.id} user={user} onSaved={() => router.refresh()} />
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+
+      <ConfirmDialog
+        open={confirmSave}
+        onOpenChange={setConfirmSave}
+        title="保存配置？"
+        description="将覆盖上游地址/密钥、默认额度与整张模型价格表。此操作立即对所有用户生效。"
+        confirmText="确认保存"
+        loading={savingConfig}
+        onConfirm={saveConfig}
+      />
+      <ConfirmDialog
+        open={confirmMultiplier}
+        onOpenChange={setConfirmMultiplier}
+        title={`应用 ×${priceMultiplier} 倍率？`}
+        description="将按「真实厂商价 × 倍率」重算全部模型价格并立即生效，影响所有用户的额度消耗速度。"
+        confirmText="确认应用"
+        destructive
+        loading={applyingMultiplier}
+        onConfirm={applyPriceMultiplier}
+      />
     </div>
   );
 }
@@ -448,9 +517,11 @@ export function AdminApiManager({ overview, defaultQuota, users }: Props) {
 function PriceInput({
   value,
   onChange,
+  label,
 }: {
   value: number | undefined;
   onChange: (value: number) => void;
+  label: string;
 }) {
   return (
     <input
@@ -458,21 +529,26 @@ function PriceInput({
       step="0.01"
       value={value ?? ""}
       onChange={(event) => onChange(Number(event.target.value))}
-      className="w-20 rounded-md border border-neutral-200 px-2 py-1 text-xs"
+      className="w-20 rounded-md border border-input bg-background px-2 py-1 text-xs shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       placeholder="0"
+      aria-label={label}
     />
   );
 }
 
-function UserQuotaRow({ user }: { user: AdminUserListItem }) {
+function UserQuotaRow({
+  user,
+  onSaved,
+}: {
+  user: AdminUserListItem;
+  onSaved: () => void;
+}) {
   const [limit, setLimit] = useState<number | "">("");
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
 
   async function save() {
     if (limit === "") return;
     setSaving(true);
-    setSaved(false);
     try {
       const response = await fetch("/api/admin/quota", {
         method: "POST",
@@ -480,9 +556,14 @@ function UserQuotaRow({ user }: { user: AdminUserListItem }) {
         body: JSON.stringify({ userId: user.id, limitCredits: Number(limit) }),
       });
       if (response.ok) {
-        setSaved(true);
-        setTimeout(() => setSaved(false), 1500);
+        toast.success(`已设置 ${user.displayName} 的额度为 ${limit}`);
+        setLimit("");
+        onSaved();
+      } else {
+        toast.error("设置失败");
       }
+    } catch {
+      toast.error("网络异常，请重试");
     } finally {
       setSaving(false);
     }
@@ -491,13 +572,18 @@ function UserQuotaRow({ user }: { user: AdminUserListItem }) {
   return (
     <div className="flex items-center justify-between gap-3 px-5 py-3">
       <div className="min-w-0">
-        <p className="truncate text-sm font-medium text-neutral-900">
+        <p className="truncate text-sm font-medium text-neutral-800">
           {user.displayName}
+          {user.role === "admin" ? (
+            <Badge variant="violet" className="ml-2">
+              管理员
+            </Badge>
+          ) : null}
         </p>
-        <p className="truncate text-xs text-neutral-400">{user.email}</p>
+        <p className="truncate text-xs text-muted-foreground">{user.email}</p>
       </div>
       <div className="flex shrink-0 items-center gap-2">
-        <input
+        <Input
           type="number"
           step="1"
           value={limit}
@@ -505,10 +591,16 @@ function UserQuotaRow({ user }: { user: AdminUserListItem }) {
             setLimit(event.target.value === "" ? "" : Number(event.target.value))
           }
           placeholder="设额度"
-          className="w-24 rounded-md border border-neutral-200 px-2 py-1 text-xs"
+          className="h-9 w-28"
         />
-        <Button size="sm" variant="outline" onClick={save} disabled={saving}>
-          {saving ? "…" : saved ? "已设" : "设置"}
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={save}
+          disabled={saving || limit === ""}
+        >
+          {saving ? <Loader2 className="animate-spin" /> : null}
+          设置
         </Button>
       </div>
     </div>
