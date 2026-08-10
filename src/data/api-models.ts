@@ -98,21 +98,33 @@ const SEED_INPUTS: SeedInput[] = [
 /**
  * Default per-model prices (USD / 1M tokens). Rough tiers by family; admins can
  * override anything in /admin/api. Opus > Sonnet > Haiku > open models.
+ *
+ * Prices = real vendor list price (USD / 1M tokens) × PLATFORM_PRICE_MULTIPLIER.
+ * Real base tiers:
+ *   Opus   $15 / $75   (Claude 3 Opus)
+ *   Sonnet $3  / $15    (Claude 3.5 Sonnet)
+ *   Haiku  $0.8 / $4    (Claude 3.5 Haiku)
+ *   open   $0.2 / $0.6  (hosted open-weight)
+ * Cache is priced at ~10% of the input rate.
  */
+const PLATFORM_PRICE_MULTIPLIER = 5;
+
 function defaultPriceFor(modelId: string): {
   inputPrice: number;
   outputPrice: number;
   cachePrice: number;
 } {
   const id = modelId.toLowerCase();
-  if (id.includes("opus"))
-    return { inputPrice: 5, outputPrice: 25, cachePrice: 0.5 };
-  if (id.includes("sonnet"))
-    return { inputPrice: 3, outputPrice: 15, cachePrice: 0.3 };
-  if (id.includes("haiku"))
-    return { inputPrice: 0.8, outputPrice: 4, cachePrice: 0.08 };
+  const scale = (input: number, output: number, cache: number) => ({
+    inputPrice: input * PLATFORM_PRICE_MULTIPLIER,
+    outputPrice: output * PLATFORM_PRICE_MULTIPLIER,
+    cachePrice: cache * PLATFORM_PRICE_MULTIPLIER,
+  });
+  if (id.includes("opus")) return scale(15, 75, 1.5);
+  if (id.includes("sonnet")) return scale(3, 15, 0.3);
+  if (id.includes("haiku")) return scale(0.8, 4, 0.08);
   // open-weight / small models
-  return { inputPrice: 0.2, outputPrice: 0.6, cachePrice: 0.02 };
+  return scale(0.2, 0.6, 0.02);
 }
 
 export function buildDefaultModelConfigs(): ModelConfig[] {
