@@ -44,6 +44,15 @@ const isUpstashConfigured = Boolean(REST_URL && REST_TOKEN);
 /** True when any durable backend (native Redis or Upstash) is configured. */
 export const isRedisConfigured = isNativeRedisConfigured || isUpstashConfigured;
 
+/** Serverless platforms have an ephemeral filesystem; skip disk snapshots. */
+function isServerlessRuntime(): boolean {
+  return Boolean(
+    process.env.VERCEL ||
+      process.env.AWS_LAMBDA_FUNCTION_NAME ||
+      process.env.VERCEL_ENV,
+  );
+}
+
 /**
  * Serialize a JS value the same way @upstash/redis does: JSON everything.
  * This round-trips strings, numbers, and objects losslessly and stays
@@ -69,14 +78,85 @@ function deserialize<T>(raw: string | null): T | null {
 /**
  * In-memory fallback. Values are stored as already-parsed JS values to mirror
  * how @upstash/redis auto-serializes/deserializes JSON.
+ *
+ * When NOT running on a serverless platform (local dev, self-hosted VPS), the
+ * store is periodically snapshotted to `data/redis-snapshot.json` so a process
+ * restart does not lose API keys, quota, or rate-limit state. On serverless
+ * (Vercel) the filesystem is ephemeral, so the snapshot is skipped and the
+ * store remains purely in-memory — configure a real Redis there.
  */
 class InMemoryRedis implements RedisLike {
   private strings = new Map<string, { value: unknown; expiresAt?: number }>();
   private sets = new Map<string, Set<string>>();
   private lists = new Map<string, unknown[]>();
+  private persistTimer: ReturnType<typeof setTimeout> | null = null;
+  private static readonly SNAPSHOT_FILE = "redis-snapshot.json";
+  private static readonly PERSIST_DEBOUNCE_MS = 2000;
+
+  constructor() {
+    if (!isServerlessRuntime()) {
+      this.restoreFromDisk();
+    }
+  }
 
   private isExpired(entry: { expiresAt?: number }): boolean {
     return typeof entry.expiresAt === "number" && Date.now() > entry.expiresAt;
+  }
+
+  /** Schedule a debounced write of the full state to disk. */
+  private schedulePersist(): void {
+    if (isServerlessRuntime()) return;
+    if (this.persistTimer) clearTimeout(this.persistTimer);
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = null;
+      void this.persistToDisk();
+    }, InMemoryRedis.PERSIST_DEBOUNCE_MS);
+  }
+
+  private async persistToDisk(): Promise<void> {
+    try {
+      const snapshot = {
+        strings: Object.fromEntries(this.strings),
+        sets: Object.fromEntries(
+          [...this.sets].map(([key, set]) => [key, [...set]]),
+        ),
+        lists: Object.fromEntries(this.lists),
+      };
+      const { writeJsonFile } = await import("@/lib/json-store");
+      await writeJsonFile(InMemoryRedis.SNAPSHOT_FILE, snapshot);
+    } catch (error) {
+      console.warn("[redis] in-memory snapshot write failed", error);
+    }
+  }
+
+  private restoreFromDisk(): void {
+    void (async () => {
+      try {
+        const { readJsonFile } = await import("@/lib/json-store");
+        const snapshot = await readJsonFile<{
+          strings?: Record<string, { value: unknown; expiresAt?: number }>;
+          sets?: Record<string, string[]>;
+          lists?: Record<string, unknown[]>;
+        }>(InMemoryRedis.SNAPSHOT_FILE, {});
+        if (snapshot.strings) {
+          for (const [key, entry] of Object.entries(snapshot.strings)) {
+            if (!this.isExpired(entry)) this.strings.set(key, entry);
+          }
+        }
+        if (snapshot.sets) {
+          for (const [key, members] of Object.entries(snapshot.sets)) {
+            this.sets.set(key, new Set(members));
+          }
+        }
+        if (snapshot.lists) {
+          for (const [key, list] of Object.entries(snapshot.lists)) {
+            this.lists.set(key, list);
+          }
+        }
+      } catch {
+        // No snapshot yet or unreadable — start empty.
+      }
+    })();
   }
 
   async get<T = unknown>(key: string): Promise<T | null> {
@@ -101,6 +181,7 @@ class InMemoryRedis implements RedisLike {
           ? Date.now() + options.ex * 1000
           : undefined,
     });
+    this.schedulePersist();
     return "OK";
   }
 
@@ -111,6 +192,7 @@ class InMemoryRedis implements RedisLike {
       if (this.sets.delete(key)) removed += 1;
       if (this.lists.delete(key)) removed += 1;
     }
+    if (removed > 0) this.schedulePersist();
     return removed;
   }
 
@@ -120,6 +202,7 @@ class InMemoryRedis implements RedisLike {
       entry && !this.isExpired(entry) ? Number(entry.value) || 0 : 0;
     const next = current + increment;
     this.strings.set(key, { value: next });
+    this.schedulePersist();
     return next;
   }
 
@@ -134,6 +217,7 @@ class InMemoryRedis implements RedisLike {
       value: next,
       expiresAt: live ? live.expiresAt : undefined,
     });
+    this.schedulePersist();
     return next;
   }
 
@@ -145,6 +229,7 @@ class InMemoryRedis implements RedisLike {
     }
     entry.expiresAt = Date.now() + seconds * 1000;
     this.strings.set(key, entry);
+    this.schedulePersist();
     return 1;
   }
 
@@ -158,6 +243,7 @@ class InMemoryRedis implements RedisLike {
       }
     }
     this.sets.set(key, set);
+    if (added > 0) this.schedulePersist();
     return added;
   }
 
@@ -168,6 +254,7 @@ class InMemoryRedis implements RedisLike {
     for (const member of members) {
       if (set.delete(member)) removed += 1;
     }
+    if (removed > 0) this.schedulePersist();
     return removed;
   }
 
@@ -180,6 +267,7 @@ class InMemoryRedis implements RedisLike {
     // Upstash LPUSH inserts each value at the head, so reverse to match order.
     list.unshift(...[...values].reverse());
     this.lists.set(key, list);
+    this.schedulePersist();
     return list.length;
   }
 
@@ -188,6 +276,7 @@ class InMemoryRedis implements RedisLike {
     if (!list) return "OK";
     const normalizedStop = stop < 0 ? list.length + stop : stop;
     this.lists.set(key, list.slice(start, normalizedStop + 1));
+    this.schedulePersist();
     return "OK";
   }
 
@@ -399,8 +488,10 @@ export function getRedis(): RedisLike {
     }) as unknown as RedisLike;
   } else {
     if (process.env.NODE_ENV === "production") {
-      console.warn(
-        "[redis] No REDIS_URL or UPSTASH_REDIS_REST_URL/TOKEN set — using in-memory store (NOT durable). Data resets on every restart. Configure a durable Redis for production.",
+      console.error(
+        "[redis] CRITICAL: No REDIS_URL or UPSTASH_REDIS_REST_URL/TOKEN set in production. " +
+          "Using in-memory store — API keys, quota, and rate-limit state are NOT durable and NOT shared across instances. " +
+          "Configure a durable Redis (REDIS_URL or UPSTASH_REDIS_REST_URL/TOKEN) before serving real traffic.",
       );
     }
     cachedClient = new InMemoryRedis();

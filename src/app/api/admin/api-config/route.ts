@@ -10,6 +10,7 @@ import {
   setPriceMultiplier,
   syncModelsFromUpstream,
 } from "@/lib/api-config-store";
+import { readJsonBody, BODY_LIMITS } from "@/lib/request-body";
 import type { ModelConfig } from "@/data/api-models";
 
 export const runtime = "nodejs";
@@ -50,7 +51,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "无权限" }, { status: 403 });
   }
 
-  const body = (await request.json().catch(() => ({}))) as {
+  const bodyResult = await readJsonBody(request, BODY_LIMITS.admin);
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+  const body = bodyResult.body as {
     upstream?: { baseUrl?: string; apiKey?: string };
     models?: ModelConfig[];
     defaultQuota?: number;
@@ -101,7 +106,11 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "无权限" }, { status: 403 });
   }
 
-  const body = (await request.json().catch(() => ({}))) as {
+  const bodyResult = await readJsonBody(request, BODY_LIMITS.standard);
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+  const body = bodyResult.body as {
     priceMultiplier?: number;
   };
 

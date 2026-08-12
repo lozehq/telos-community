@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readJsonFile, writeJsonFile } from "@/lib/json-store";
+import { getRedis, isRedisConfigured } from "@/lib/redis";
 
 export type UserRole = "member" | "admin";
 
@@ -19,6 +20,7 @@ type UserDatabaseFile = {
 };
 
 const USERS_FILE_NAME = "users.json";
+const USERS_REDIS_KEY = "telos:db:users";
 const EMPTY_USERS_DATABASE: UserDatabaseFile = { users: [] };
 
 function parseAdminEmailAllowlist(): Set<string> {
@@ -58,7 +60,41 @@ function normalizeUserRecord(
   };
 }
 
+/**
+ * Read the user database. When a durable Redis backend is configured it is the
+ * primary store (survives Serverless cold starts and syncs across instances);
+ * the JSON file is only a fallback for local dev without Redis.
+ */
 async function readUsersDatabase(): Promise<UserDatabaseFile> {
+  if (isRedisConfigured) {
+    try {
+      const stored = await getRedis().get<UserDatabaseFile>(USERS_REDIS_KEY);
+      if (stored && Array.isArray(stored.users)) {
+        return {
+          users: stored.users.map((user) =>
+            normalizeUserRecord(user as CommunityUserRecord),
+          ),
+        };
+      }
+      // First boot with Redis but no data yet: try to migrate the JSON file.
+      const legacy = await readJsonFile<UserDatabaseFile>(
+        USERS_FILE_NAME,
+        EMPTY_USERS_DATABASE,
+      );
+      if (Array.isArray(legacy.users) && legacy.users.length > 0) {
+        const migrated = {
+          users: legacy.users.map((user) =>
+            normalizeUserRecord(user as CommunityUserRecord),
+          ),
+        };
+        await getRedis().set(USERS_REDIS_KEY, migrated);
+        return migrated;
+      }
+      return EMPTY_USERS_DATABASE;
+    } catch (error) {
+      console.warn("[user-store] Redis read failed, falling back to JSON", error);
+    }
+  }
   const database = await readJsonFile<UserDatabaseFile>(
     USERS_FILE_NAME,
     EMPTY_USERS_DATABASE,
@@ -72,7 +108,19 @@ async function readUsersDatabase(): Promise<UserDatabaseFile> {
   };
 }
 
+/**
+ * Persist the user database. Writes go to Redis when configured (durable,
+ * shared across instances) and always mirror to the JSON file so local dev
+ * stays inspectable and a Redis outage has a recent snapshot to fall back to.
+ */
 async function writeUsersDatabase(database: UserDatabaseFile): Promise<void> {
+  if (isRedisConfigured) {
+    try {
+      await getRedis().set(USERS_REDIS_KEY, database);
+    } catch (error) {
+      console.warn("[user-store] Redis write failed, JSON mirror only", error);
+    }
+  }
   await writeJsonFile(USERS_FILE_NAME, database);
 }
 

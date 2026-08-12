@@ -1,6 +1,7 @@
 import { authenticateApiRequest } from "@/lib/api-auth";
 import { proxyAndMeter } from "@/lib/upstream-proxy";
 import { extractClientIp } from "@/lib/api-audit-store";
+import { readJsonBody, BODY_LIMITS } from "@/lib/request-body";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -10,15 +11,11 @@ export const maxDuration = 300;
  * Set ANTHROPIC_BASE_URL="https://<domain>/api" + sk-telos key.
  */
 export async function POST(request: Request) {
-  let body: Record<string, unknown>;
-  try {
-    body = (await request.json()) as Record<string, unknown>;
-  } catch {
-    return Response.json(
-      { error: { message: "请求体不是合法 JSON" } },
-      { status: 400 },
-    );
+  const parsed = await readJsonBody(request, BODY_LIMITS.proxy);
+  if (!parsed.ok) {
+    return parsed.response;
   }
+  const body = parsed.body;
 
   const modelId = typeof body.model === "string" ? body.model : undefined;
   const auth = await authenticateApiRequest(request.headers, modelId, body);

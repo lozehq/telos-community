@@ -69,11 +69,14 @@ export async function authenticateApiRequest(
   // so a rejected request never reserves quota.
   const callerIsAdmin = await isAdminUserById(lookup.userId);
   if (!callerIsAdmin) {
+    // Fail closed: a store outage must not open an unlimited relay window,
+    // which would allow unpaid usage and upstream cost overruns.
     const rateLimit = await enforceRateLimit({
       scope: "relay",
       identifier: lookup.userId,
       limit: RELAY_RATE_LIMIT_PER_MINUTE,
       windowSeconds: 60,
+      failClosed: true,
     });
     if (!rateLimit.allowed) {
       return {

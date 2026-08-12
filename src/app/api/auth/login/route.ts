@@ -14,6 +14,7 @@ import {
   getClientIpFromHeaders,
   recordRateLimitHit,
 } from "@/lib/rate-limit";
+import { readJsonBody, BODY_LIMITS } from "@/lib/request-body";
 
 // Per-account failed-attempt budget: resists distributed credential stuffing
 // (many IPs, one account) that the IP-scoped limit alone cannot see. Only
@@ -25,12 +26,14 @@ const ACCOUNT_FAILURE_WINDOW_SECONDS = 900;
 
 export async function POST(request: Request) {
   try {
-    // Throttle by client IP to blunt single-source brute-forcing.
+    // Throttle by client IP to blunt single-source brute-forcing. Fail closed:
+    // a store outage must not open an unlimited login window.
     const rateLimit = await enforceRateLimit({
       scope: "login",
       identifier: getClientIpFromHeaders(request.headers),
       limit: 10,
       windowSeconds: 300,
+      failClosed: true,
     });
     if (!rateLimit.allowed) {
       return NextResponse.json(
@@ -42,8 +45,11 @@ export async function POST(request: Request) {
       );
     }
 
-    const requestBody = await request.json();
-    const parsedBody = loginFormSchema.safeParse(requestBody);
+    const bodyResult = await readJsonBody(request, BODY_LIMITS.standard);
+    if (!bodyResult.ok) {
+      return bodyResult.response;
+    }
+    const parsedBody = loginFormSchema.safeParse(bodyResult.body);
     if (!parsedBody.success) {
       return NextResponse.json(
         {

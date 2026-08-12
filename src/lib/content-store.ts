@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readJsonFile, writeJsonFile } from "@/lib/json-store";
+import { getRedis, isRedisConfigured } from "@/lib/redis";
 import {
   COVER_GRADIENTS,
   type CommunityPostRecord,
@@ -14,25 +15,76 @@ type ContentDatabaseFile = {
 };
 
 const CONTENT_FILE_NAME = "content.json";
+const CONTENT_REDIS_KEY = "telos:db:content";
 const EMPTY_CONTENT_DATABASE: ContentDatabaseFile = {
   posts: [],
   works: [],
 };
 
-async function readContentDatabase(): Promise<ContentDatabaseFile> {
-  const parsedDatabase = await readJsonFile<Partial<ContentDatabaseFile>>(
-    CONTENT_FILE_NAME,
-    EMPTY_CONTENT_DATABASE,
-  );
+function normalizeContentDatabase(
+  parsedDatabase: Partial<ContentDatabaseFile>,
+): ContentDatabaseFile {
   return {
     posts: Array.isArray(parsedDatabase.posts) ? parsedDatabase.posts : [],
     works: Array.isArray(parsedDatabase.works) ? parsedDatabase.works : [],
   };
 }
 
+/**
+ * Read the content database. Redis is the primary store when a durable backend
+ * is configured (shared across Serverless instances); the JSON file is the
+ * local-dev fallback and one-time migration source.
+ */
+async function readContentDatabase(): Promise<ContentDatabaseFile> {
+  if (isRedisConfigured) {
+    try {
+      const stored =
+        await getRedis().get<ContentDatabaseFile>(CONTENT_REDIS_KEY);
+      if (stored && (Array.isArray(stored.posts) || Array.isArray(stored.works))) {
+        return normalizeContentDatabase(stored);
+      }
+      // First boot with Redis but no data yet: migrate the JSON file if present.
+      const legacy = await readJsonFile<Partial<ContentDatabaseFile>>(
+        CONTENT_FILE_NAME,
+        EMPTY_CONTENT_DATABASE,
+      );
+      const migrated = normalizeContentDatabase(legacy);
+      if (migrated.posts.length > 0 || migrated.works.length > 0) {
+        await getRedis().set(CONTENT_REDIS_KEY, migrated);
+      }
+      return migrated;
+    } catch (error) {
+      console.warn(
+        "[content-store] Redis read failed, falling back to JSON",
+        error,
+      );
+    }
+  }
+  const parsedDatabase = await readJsonFile<Partial<ContentDatabaseFile>>(
+    CONTENT_FILE_NAME,
+    EMPTY_CONTENT_DATABASE,
+  );
+  return normalizeContentDatabase(parsedDatabase);
+}
+
+/**
+ * Persist the content database. Writes go to Redis when configured and always
+ * mirror to the JSON file so local dev stays inspectable and a Redis outage
+ * has a recent snapshot to fall back to.
+ */
 async function writeContentDatabase(
   database: ContentDatabaseFile,
 ): Promise<void> {
+  if (isRedisConfigured) {
+    try {
+      await getRedis().set(CONTENT_REDIS_KEY, database);
+    } catch (error) {
+      console.warn(
+        "[content-store] Redis write failed, JSON mirror only",
+        error,
+      );
+    }
+  }
   await writeJsonFile(CONTENT_FILE_NAME, database);
 }
 

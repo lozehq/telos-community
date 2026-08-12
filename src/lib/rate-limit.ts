@@ -7,13 +7,68 @@ import { getRedis } from "@/lib/redis";
  * value), so concurrent requests get distinct increasing counts — no lost
  * updates and no overshoot beyond the configured limit. The window's start
  * timestamp is encoded in the key; a TTL is attached on the first hit so old
- * buckets self-expire. On any Redis error we FAIL OPEN so a store outage never
- * locks real users out.
+ * buckets self-expire.
  *
- * IMPORTANT: this is only effective with a SHARED durable backend (REDIS_URL or
- * Upstash). With the in-memory fallback, counts are per-process and do not hold
- * across serverless instances — set a real Redis in production.
+ * Fallback behaviour on Redis errors:
+ * - Default (fail-open): a store outage never locks real users out.
+ * - `failClosed: true` (login/register/relay): the request is rejected so an
+ *   attacker cannot disable the store to bypass throttling. A process-local
+ *   in-memory counter still enforces the limit per instance, so even a full
+ *   Redis outage keeps partial protection rather than going wide open.
+ *
+ * IMPORTANT: this is only fully effective with a SHARED durable backend
+ * (REDIS_URL or Upstash). With the in-memory fallback, counts are per-process
+ * and do not hold across serverless instances — set a real Redis in production.
  */
+
+/**
+ * Process-local fallback counters used when Redis is unreachable. Limits are
+ * enforced per instance — weaker than shared Redis but strictly better than
+ * the previous fail-open behaviour where a store outage removed all limits.
+ */
+const localFallbackCounters = new Map<
+  string,
+  { count: number; resetAtMs: number }
+>();
+
+function consumeLocalFallback(
+  counterKey: string,
+  limit: number,
+  windowSeconds: number,
+): { count: number; retryAfterSeconds: number } {
+  const nowMs = Date.now();
+  const existing = localFallbackCounters.get(counterKey);
+  if (existing && existing.resetAtMs > nowMs) {
+    existing.count += 1;
+    return {
+      count: existing.count,
+      retryAfterSeconds: Math.max(1, Math.ceil((existing.resetAtMs - nowMs) / 1000)),
+    };
+  }
+  const resetAtMs = nowMs + windowSeconds * 1000;
+  localFallbackCounters.set(counterKey, { count: 1, resetAtMs });
+  // Prevent unbounded growth: opportunistically drop expired buckets.
+  if (localFallbackCounters.size > 10_000) {
+    for (const [key, bucket] of localFallbackCounters) {
+      if (bucket.resetAtMs <= nowMs) localFallbackCounters.delete(key);
+    }
+  }
+  return { count: 1, retryAfterSeconds: windowSeconds };
+}
+
+function peekLocalFallback(
+  counterKey: string,
+): { count: number; retryAfterSeconds: number } {
+  const nowMs = Date.now();
+  const existing = localFallbackCounters.get(counterKey);
+  if (!existing || existing.resetAtMs <= nowMs) {
+    return { count: 0, retryAfterSeconds: 0 };
+  }
+  return {
+    count: existing.count,
+    retryAfterSeconds: Math.max(1, Math.ceil((existing.resetAtMs - nowMs) / 1000)),
+  };
+}
 
 export type RateLimitResult = {
   allowed: boolean;
@@ -56,8 +111,16 @@ export async function enforceRateLimit(options: {
   identifier: string;
   limit: number;
   windowSeconds: number;
+  /**
+   * When true, a Redis outage rejects the request instead of allowing it.
+   * Use for credential/auth endpoints where unlimited access during a store
+   * outage is worse than a temporary availability hit. A per-instance memory
+   * counter still applies the limit, so protection degrades rather than
+   * disappearing.
+   */
+  failClosed?: boolean;
 }): Promise<RateLimitResult> {
-  const { scope, identifier, limit, windowSeconds } = options;
+  const { scope, identifier, limit, windowSeconds, failClosed } = options;
   const redis = getRedis();
   const { counterKey, retryAfterSeconds } = resolveWindow({
     scope,
@@ -69,8 +132,23 @@ export async function enforceRateLimit(options: {
   try {
     currentCount = await redis.incr(counterKey);
   } catch {
-    // Fail open: never block a real user because the store is unavailable.
-    return { allowed: true, limit, remaining: limit, retryAfterSeconds: 0 };
+    const fallback = consumeLocalFallback(counterKey, limit, windowSeconds);
+    if (failClosed) {
+      return {
+        allowed: false,
+        limit,
+        remaining: 0,
+        retryAfterSeconds: fallback.retryAfterSeconds,
+      };
+    }
+    // Fail open but still count locally so a sustained outage does not mean
+    // unlimited requests from this instance.
+    return {
+      allowed: fallback.count <= limit,
+      limit,
+      remaining: Math.max(0, limit - fallback.count),
+      retryAfterSeconds: fallback.retryAfterSeconds,
+    };
   }
 
   // Attach the TTL exactly once, on the hit that created the bucket.
@@ -114,7 +192,13 @@ export async function checkRateLimit(options: {
   try {
     currentCount = (await redis.get<number>(counterKey)) ?? 0;
   } catch {
-    return { allowed: true, limit, remaining: limit, retryAfterSeconds: 0 };
+    const fallback = peekLocalFallback(counterKey);
+    return {
+      allowed: fallback.count < limit,
+      limit,
+      remaining: Math.max(0, limit - fallback.count),
+      retryAfterSeconds: fallback.retryAfterSeconds,
+    };
   }
 
   return {

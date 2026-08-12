@@ -13,15 +13,18 @@ import {
   toPublicUserProfile,
 } from "@/lib/user-store";
 import { enforceRateLimit, getClientIpFromHeaders } from "@/lib/rate-limit";
+import { readJsonBody, BODY_LIMITS } from "@/lib/request-body";
 
 export async function POST(request: Request) {
   try {
     // Throttle by client IP so bots can't mass-register to farm founder ranks.
+    // Fail closed: a store outage must not open an unlimited register window.
     const rateLimit = await enforceRateLimit({
       scope: "register",
       identifier: getClientIpFromHeaders(request.headers),
       limit: 5,
       windowSeconds: 3600,
+      failClosed: true,
     });
     if (!rateLimit.allowed) {
       return NextResponse.json(
@@ -33,8 +36,11 @@ export async function POST(request: Request) {
       );
     }
 
-    const requestBody = await request.json();
-    const parsedBody = registerFormSchema.safeParse(requestBody);
+    const bodyResult = await readJsonBody(request, BODY_LIMITS.standard);
+    if (!bodyResult.ok) {
+      return bodyResult.response;
+    }
+    const parsedBody = registerFormSchema.safeParse(bodyResult.body);
     if (!parsedBody.success) {
       return NextResponse.json(
         {

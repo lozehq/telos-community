@@ -7,6 +7,7 @@ import {
   getFeedPosts,
 } from "@/lib/community";
 import { getDisplayNameInitial } from "@/lib/user-store";
+import { readJsonBody, BODY_LIMITS } from "@/lib/request-body";
 
 export async function GET(request: Request) {
   try {
@@ -42,8 +43,11 @@ export async function POST(request: Request) {
       );
     }
 
-    const requestBody = await request.json();
-    const parsedBody = createPostSchema.safeParse(requestBody);
+    const bodyResult = await readJsonBody(request, BODY_LIMITS.standard);
+    if (!bodyResult.ok) {
+      return bodyResult.response;
+    }
+    const parsedBody = createPostSchema.safeParse(bodyResult.body);
     if (!parsedBody.success) {
       return NextResponse.json(
         {

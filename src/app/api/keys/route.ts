@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { createApiKey, listUserApiKeys } from "@/lib/api-key-store";
 import { getQuota } from "@/lib/quota-store";
+import { readJsonBody, BODY_LIMITS } from "@/lib/request-body";
 
 export const runtime = "nodejs";
 
@@ -35,9 +36,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "请先登录" }, { status: 401 });
     }
 
-    const body = (await request.json().catch(() => ({}))) as {
-      name?: string;
-    };
+    const bodyResult = await readJsonBody(request, BODY_LIMITS.standard);
+    if (!bodyResult.ok) {
+      return bodyResult.response;
+    }
+    const body = bodyResult.body as { name?: string };
     const name =
       typeof body.name === "string" && body.name.trim()
         ? body.name.trim().slice(0, 40)
