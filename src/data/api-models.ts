@@ -119,10 +119,12 @@ export type PriceTriple = {
  * Real vendor list price anchor (USD / 1M tokens) by model family. The platform
  * multiplier is applied ON TOP of this; this is never multiplied itself, so it
  * stays a stable base regardless of how many times the multiplier changes.
- *   Opus   $15 / $75   (Claude 3 Opus)
- *   Sonnet $3  / $15    (Claude 3.5 Sonnet)
- *   Haiku  $0.8 / $4    (Claude 3.5 Haiku)
- *   open   $0.2 / $0.6  (hosted open-weight)
+ *   Opus    $15 / $75    (Claude 3 Opus)
+ *   Sonnet  $3  / $15    (Claude 3.5 Sonnet)
+ *   Haiku   $0.8 / $4    (Claude 3.5 Haiku)
+ *   Kimi K3 $15 / $75    (flagship — priced at the Opus tier per product decision)
+ *   GLM-5.2 $1.4 / $4.4  (Z.ai list price, 2026-08)
+ *   open    $0.2 / $0.6  (hosted open-weight)
  * Cache is priced at ~10% of the input rate.
  */
 export function basePriceFor(modelId: string): PriceTriple {
@@ -133,6 +135,12 @@ export function basePriceFor(modelId: string): PriceTriple {
     return { inputPrice: 3, outputPrice: 15, cachePrice: 0.3 };
   if (id.includes("haiku"))
     return { inputPrice: 0.8, outputPrice: 4, cachePrice: 0.08 };
+  // Kimi K3 is billed at the Opus tier (product decision, not a vendor rate).
+  if (id.includes("kimi"))
+    return { inputPrice: 15, outputPrice: 75, cachePrice: 1.5 };
+  // GLM-5.2 (Z.ai) list price: $1.40 in / $4.40 out per 1M tokens.
+  if (id.includes("glm"))
+    return { inputPrice: 1.4, outputPrice: 4.4, cachePrice: 0.14 };
   // open-weight / small models
   return { inputPrice: 0.2, outputPrice: 0.6, cachePrice: 0.02 };
 }
