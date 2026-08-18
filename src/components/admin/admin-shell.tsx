@@ -4,16 +4,18 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Activity,
   BarChart3,
-  FileText,
   KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
+  Network,
   PanelLeftClose,
   PanelLeftOpen,
+  ShieldCheck,
   Sparkles,
+  Ticket,
+  UserCog,
   Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -22,10 +24,22 @@ import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 
 const ADMIN_NAV_ITEMS = [
   { href: "/admin", label: "总览", icon: LayoutDashboard, exact: true },
-  { href: "/admin/users", label: "用户", icon: Users, exact: false },
-  { href: "/admin/content", label: "内容", icon: FileText, exact: false },
-  { href: "/admin/api", label: "API 服务", icon: KeyRound, exact: false },
-  { href: "/admin/api-usage", label: "API 审计", icon: Activity, exact: false },
+  { href: "/admin/accounts", label: "账号中心", icon: UserCog, exact: false },
+  { href: "/admin/redeem", label: "兑换码", icon: Ticket, exact: false },
+  { href: "/admin/members", label: "用户与内容", icon: Users, exact: false },
+  { href: "/admin/api", label: "API 中心", icon: KeyRound, exact: false },
+  {
+    href: "/admin/access",
+    label: "密钥与 IP",
+    icon: ShieldCheck,
+    exact: false,
+  },
+  {
+    href: "/admin/assoc",
+    label: "关联风控",
+    icon: Network,
+    exact: false,
+  },
   {
     href: "/admin/analytics",
     label: "访问分析",
@@ -121,7 +135,7 @@ function NavLinks({
               collapsed && "justify-center px-0",
               active
                 ? "bg-neutral-900 text-white shadow-sm"
-                : "text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900",
+                : "text-muted-foreground hover:bg-muted hover:text-foreground",
             )}
           >
             <Icon className="size-4 shrink-0 opacity-90" />
@@ -172,7 +186,7 @@ export function AdminShell({
           {adminDisplayName.trim().charAt(0) || "A"}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium text-neutral-800">
+          <p className="truncate text-sm font-medium text-foreground">
             {adminDisplayName}
           </p>
           <p className="truncate text-[11px] text-muted-foreground">
@@ -182,7 +196,7 @@ export function AdminShell({
       </div>
       <Link
         href="/"
-        className="mt-1 flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-900"
+        className="mt-1 flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
       >
         <LogOut className="size-3.5" />
         返回前台
@@ -191,13 +205,13 @@ export function AdminShell({
   );
 
   return (
-    <div className="min-h-screen bg-neutral-50 text-neutral-900">
+    <div className="min-h-screen bg-secondary text-foreground">
       <Toaster />
       <div className="flex min-h-screen w-full">
         {/* Desktop sidebar */}
         <aside
           className={cn(
-            "sticky top-0 hidden h-screen shrink-0 flex-col border-r border-border bg-white transition-[width] duration-200 md:flex",
+            "sticky top-0 hidden h-screen shrink-0 flex-col border-r border-border bg-card transition-[width] duration-200 md:flex",
             collapsed ? "w-16" : "w-60",
           )}
         >
@@ -224,11 +238,11 @@ export function AdminShell({
 
         {/* Main column */}
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-white/90 px-4 backdrop-blur md:px-6">
+          <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-card/90 px-4 backdrop-blur md:px-6">
             {/* Mobile: hamburger -> drawer */}
             <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
               <SheetTrigger
-                className="flex size-9 items-center justify-center rounded-md border border-border text-neutral-600 md:hidden"
+                className="flex size-9 items-center justify-center rounded-md border border-border text-muted-foreground md:hidden"
                 aria-label="打开菜单"
               >
                 <Menu className="size-4" />
@@ -250,7 +264,7 @@ export function AdminShell({
             <button
               type="button"
               onClick={toggleCollapsed}
-              className="hidden size-9 items-center justify-center rounded-md border border-border text-neutral-600 transition-colors hover:bg-neutral-100 md:flex"
+              className="hidden size-9 items-center justify-center rounded-md border border-border text-muted-foreground transition-colors hover:bg-muted md:flex"
               aria-label={collapsed ? "展开侧边栏" : "收起侧边栏"}
             >
               {collapsed ? (
@@ -261,7 +275,7 @@ export function AdminShell({
             </button>
 
             <div className="flex items-center gap-2">
-              <h1 className="text-sm font-semibold text-neutral-900">
+              <h1 className="text-sm font-semibold text-foreground">
                 {currentTitle(pathname)}
               </h1>
             </div>

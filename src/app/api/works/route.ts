@@ -8,6 +8,7 @@ import {
 } from "@/lib/community";
 import { getDisplayNameInitial } from "@/lib/user-store";
 import { readJsonBody, BODY_LIMITS } from "@/lib/request-body";
+import { enforceRateLimit, getClientIpFromHeaders } from "@/lib/rate-limit";
 
 export async function GET(request: Request) {
   try {
@@ -32,6 +33,32 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "请先登录后再发布作品" },
         { status: 401 },
+      );
+    }
+
+    // 发布作品限流:每用户 5 件/小时 + 每 IP 15 件/小时。
+    const [workUserLimit, workIpLimit] = await Promise.all([
+      enforceRateLimit({
+        scope: "works",
+        identifier: currentUser.id,
+        limit: 5,
+        windowSeconds: 3600,
+      }),
+      enforceRateLimit({
+        scope: "works-ip",
+        identifier: getClientIpFromHeaders(request.headers),
+        limit: 15,
+        windowSeconds: 3600,
+      }),
+    ]);
+    if (!workUserLimit.allowed || !workIpLimit.allowed) {
+      const retryAfter = Math.max(
+        workUserLimit.retryAfterSeconds,
+        workIpLimit.retryAfterSeconds,
+      );
+      return NextResponse.json(
+        { error: `发布太频繁,请 ${Math.ceil(retryAfter / 60)} 分钟后再试` },
+        { status: 429 },
       );
     }
 

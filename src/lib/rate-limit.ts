@@ -241,14 +241,18 @@ export async function recordRateLimitHit(options: {
  * edge IP; otherwise IP-scoped limits can be bypassed by forging the header.
  */
 export function getClientIpFromHeaders(headers: Headers): string {
+  // 部署拓扑是 nginx / Vercel → 本服务:x-real-ip 由边缘覆盖写入(可信);
+  // X-Forwarded-For 在 nginx 侧是 $proxy_add_x_forwarded_for 追加语义,
+  // 客户端伪造的 XFF 会出现在最前面 —— 必须先取 x-real-ip,再看 XFF 首跳,
+  // 否则 IP 限流/封禁可用伪造头绕过。cf-connecting-ip 仅在套 CF 时可信。
+  const realIp = headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
+  const cfIp = headers.get("cf-connecting-ip")?.trim();
+  if (cfIp) return cfIp;
   const forwardedFor = headers.get("x-forwarded-for");
   if (forwardedFor) {
     const firstHop = forwardedFor.split(",")[0]?.trim();
     if (firstHop) return firstHop;
   }
-  return (
-    headers.get("x-real-ip") ||
-    headers.get("cf-connecting-ip") ||
-    "unknown"
-  );
+  return "unknown";
 }

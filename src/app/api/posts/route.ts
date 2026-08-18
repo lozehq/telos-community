@@ -8,6 +8,7 @@ import {
 } from "@/lib/community";
 import { getDisplayNameInitial } from "@/lib/user-store";
 import { readJsonBody, BODY_LIMITS } from "@/lib/request-body";
+import { enforceRateLimit, getClientIpFromHeaders } from "@/lib/rate-limit";
 
 export async function GET(request: Request) {
   try {
@@ -40,6 +41,33 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "请先登录后再发帖" },
         { status: 401 },
+      );
+    }
+
+    // 发帖限流:每用户 10 帖/小时 + 每 IP 30 帖/小时,防灌水刷屏。
+    // 默认 fail-open(Redis 抖动不挡正常发帖),硬防护由账号体系与关联风控兜底。
+    const [postUserLimit, postIpLimit] = await Promise.all([
+      enforceRateLimit({
+        scope: "posts",
+        identifier: currentUser.id,
+        limit: 10,
+        windowSeconds: 3600,
+      }),
+      enforceRateLimit({
+        scope: "posts-ip",
+        identifier: getClientIpFromHeaders(request.headers),
+        limit: 30,
+        windowSeconds: 3600,
+      }),
+    ]);
+    if (!postUserLimit.allowed || !postIpLimit.allowed) {
+      const retryAfter = Math.max(
+        postUserLimit.retryAfterSeconds,
+        postIpLimit.retryAfterSeconds,
+      );
+      return NextResponse.json(
+        { error: `发帖太频繁,请 ${Math.ceil(retryAfter / 60)} 分钟后再试` },
+        { status: 429 },
       );
     }
 

@@ -32,15 +32,17 @@ function shouldTrackPath(pathname: string): boolean {
 }
 
 function extractClientIp(request: NextRequest): string {
+  // 与 lib/rate-limit.ts 同序:x-real-ip 由边缘覆盖写入(可信),优先于
+  // 客户端可伪造的 XFF 首跳。此处仅用于访问统计,不影响风控。
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
+  const cfIp = request.headers.get("cf-connecting-ip")?.trim();
+  if (cfIp) return cfIp;
   const forwardedFor = request.headers.get("x-forwarded-for");
   if (forwardedFor) {
     return forwardedFor.split(",")[0]?.trim() || "unknown";
   }
-  return (
-    request.headers.get("x-real-ip") ||
-    request.headers.get("cf-connecting-ip") ||
-    "unknown"
-  );
+  return "unknown";
 }
 
 /**
