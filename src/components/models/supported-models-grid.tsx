@@ -9,8 +9,11 @@ import { ModelCard, type ModelCardData } from "@/components/models/model-card";
  */
 export function SupportedModelsGrid({
   initialModels,
+  gridClassName = "grid gap-4 sm:grid-cols-2 lg:grid-cols-3",
 }: {
   initialModels?: ModelCardData[];
+  /** Override the grid layout classes, e.g. for narrower sidebar columns. */
+  gridClassName?: string;
 }) {
   const [models, setModels] = useState<ModelCardData[]>(initialModels ?? []);
   const [isLoading, setIsLoading] = useState(!initialModels);
@@ -43,11 +46,11 @@ export function SupportedModelsGrid({
 
   if (isLoading && models.length === 0) {
     return (
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className={gridClassName}>
         {Array.from({ length: 6 }).map((_, index) => (
           <div
             key={index}
-            className="h-40 animate-pulse rounded-2xl border border-neutral-200 bg-neutral-50"
+            className="h-40 animate-pulse rounded-2xl border border-border bg-secondary"
           />
         ))}
       </div>
@@ -56,14 +59,14 @@ export function SupportedModelsGrid({
 
   if (models.length === 0) {
     return (
-      <div className="rounded-2xl border border-dashed border-neutral-200 px-6 py-12 text-center text-sm text-neutral-500">
+      <div className="rounded-2xl border border-dashed border-border px-6 py-12 text-center text-sm text-muted-foreground">
         暂无可用模型，请稍后再来。
       </div>
     );
   }
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <div className={gridClassName}>
       {models.map((model) => (
         <ModelCard key={model.id} model={model} />
       ))}

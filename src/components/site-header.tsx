@@ -49,7 +49,11 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { EarlyMemberBadge } from "@/components/early-member-badge";
+import { MemberPlanBadge } from "@/components/member-plan-badge";
+import { NotificationBell } from "@/components/notification-bell";
+import { EmailVerifyBanner } from "@/components/email-verify-banner";
 import { TelosLogo } from "@/components/telos-logo";
+import { ThemeToggle } from "@/components/theme-toggle";
 import type { PublicUserProfile } from "@/lib/user-store";
 
 export const labLinks: NavItemType[] = [
@@ -170,11 +174,11 @@ export default function SiteHeader({ currentUser = null }: SiteHeaderProps) {
   }
 
   return (
-    <header className="site-header sticky top-0 z-50 w-full border-b border-neutral-200 bg-white">
+    <header className="site-header sticky top-0 z-50 w-full border-b border-border bg-background">
       <div className="site-header-inner mx-auto flex h-14 w-full max-w-6xl items-center px-4 sm:px-6">
         <Link href="/" className="site-logo flex items-center gap-2">
           <TelosLogo size={28} priority />
-          <span className="font-mono text-lg font-bold text-neutral-900">
+          <span className="font-mono text-lg font-bold text-foreground">
             Telos 社区
           </span>
         </Link>
@@ -184,17 +188,22 @@ export default function SiteHeader({ currentUser = null }: SiteHeaderProps) {
         </nav>
 
         <div className="site-actions ml-auto flex items-center gap-2">
+          <ThemeToggle />
           {currentUser ? (
             <>
+              <NotificationBell />
               <Link
                 href="/account"
-                className="hidden items-center gap-2 rounded-md px-2 py-1 text-sm text-neutral-700 hover:bg-neutral-50 sm:flex"
+                className="hidden items-center gap-2 rounded-md px-2 py-1 text-sm text-foreground hover:bg-secondary sm:flex"
               >
                 <span className="max-w-[8rem] truncate font-medium">
                   {currentUser.displayName}
                 </span>
                 {currentUser.isEarlyMember && founderRank ? (
                   <EarlyMemberBadge size="xs" founderRank={founderRank} />
+                ) : null}
+                {currentUser.memberPlan ? (
+                  <MemberPlanBadge planId={currentUser.memberPlan.id} size="xs" />
                 ) : null}
               </Link>
               {currentUser.isAdmin ? (
@@ -230,6 +239,10 @@ export default function SiteHeader({ currentUser = null }: SiteHeaderProps) {
           </div>
         </div>
       </div>
+      {/* 老账号(邮箱验证码上线前注册)未绑定邮箱 -> 全站顶部提醒绑定 */}
+      {currentUser && !currentUser.emailVerified && !currentUser.isAdmin ? (
+        <EmailVerifyBanner email={currentUser.email} />
+      ) : null}
     </header>
   );
 }
@@ -364,15 +377,22 @@ function MobileNav({
         </div>
         <div className="grid gap-y-2 overflow-y-auto px-4 pt-5 pb-12">
           {currentUser ? (
-            <div className="mb-3 rounded-lg border border-neutral-200 bg-neutral-50 p-3">
-              <p className="font-medium text-neutral-900">
+            <div className="mb-3 rounded-lg border border-border bg-secondary p-3">
+              <p className="font-medium text-foreground">
                 {currentUser.displayName}
               </p>
-              <p className="mt-1 text-xs text-neutral-500">{currentUser.email}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{currentUser.email}</p>
               {currentUser.isEarlyMember && founderRank ? (
                 <EarlyMemberBadge
                   size="xs"
                   founderRank={founderRank}
+                  className="mt-2"
+                />
+              ) : null}
+              {currentUser.memberPlan ? (
+                <MemberPlanBadge
+                  planId={currentUser.memberPlan.id}
+                  size="xs"
                   className="mt-2"
                 />
               ) : null}

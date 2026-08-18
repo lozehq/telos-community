@@ -24,8 +24,12 @@ export function computeCost(model: ModelConfig, usage: TokenUsage): number {
     ((usage.inputTokens || 0) / perMillion) * (model.inputPrice ?? 0);
   const outputCost =
     ((usage.outputTokens || 0) / perMillion) * (model.outputPrice ?? 0);
-  const cacheCost =
-    ((usage.cachedTokens || 0) / perMillion) * (model.cachePrice ?? 0);
+  // 缓存省钱开关关闭时,命中缓存的 token 按输入价全额计费(不再享受折扣)。
+  const cacheUnitPrice =
+    model.cacheEnabled === false
+      ? (model.inputPrice ?? 0)
+      : (model.cachePrice ?? 0);
+  const cacheCost = ((usage.cachedTokens || 0) / perMillion) * cacheUnitPrice;
 
   const total = inputCost + outputCost + cacheCost;
   // Guard against negative/NaN and keep a sane precision.

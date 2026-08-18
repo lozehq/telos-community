@@ -43,5 +43,6 @@ export async function POST(request: Request) {
     stream,
     incomingHeaders: request.headers,
     reservedCredits: auth.reservedCredits,
+    usageRate: auth.usageRate,
   });
 }

@@ -37,7 +37,7 @@ export function AiBrandMark({ brandId, className }: AiBrandMarkProps) {
         "relative flex size-full items-center justify-center overflow-hidden rounded-full border shadow-[0_4px_14px_rgba(15,23,42,0.14)]",
         asset.darkShell
           ? "border-neutral-700 bg-neutral-900"
-          : "border-white/90 bg-white",
+          : "border-white/90 bg-card",
         className,
       )}
       title={asset.title}
@@ -51,7 +51,7 @@ export function AiBrandMark({ brandId, className }: AiBrandMarkProps) {
             // Some brand marks (e.g. OpenAI) use fill="currentColor". Pin an
             // explicit foreground so they never inherit a surrounding text
             // color (e.g. white on the violet auth panel) and vanish.
-            asset.darkShell ? "text-white" : "text-neutral-900",
+            asset.darkShell ? "text-white" : "text-foreground",
           )}
           dangerouslySetInnerHTML={{ __html: inlineSvg }}
         />

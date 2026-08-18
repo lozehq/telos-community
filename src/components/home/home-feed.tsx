@@ -31,17 +31,17 @@ export function HomeFeed({ posts, currentUser }: HomeFeedProps) {
   }, [activeFilter, posts]);
 
   return (
-    <section id="feed" className="border-b border-neutral-100 bg-white">
+    <section id="feed" className="border-b border-border bg-card">
       <div className="mx-auto w-full max-w-6xl px-6 py-16 sm:py-20">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-sm font-medium tracking-[0.16em] text-neutral-400 uppercase">
+            <p className="text-sm font-medium tracking-[0.16em] text-muted-foreground uppercase">
               Feed
             </p>
-            <h2 className="mt-2 text-2xl font-semibold tracking-tight text-neutral-950 sm:text-3xl">
+            <h2 className="mt-2 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
               社区动态
             </h2>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-neutral-500 sm:text-base">
+            <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground sm:text-base">
               最新讨论、教程、作品与提问。内容可公开浏览，发帖需要登录。
             </p>
           </div>
@@ -50,14 +50,14 @@ export function HomeFeed({ posts, currentUser }: HomeFeedProps) {
             <button
               type="button"
               onClick={() => setIsComposerOpen((previous) => !previous)}
-              className="text-sm font-medium text-neutral-700 hover:text-neutral-950"
+              className="text-sm font-medium text-foreground hover:text-foreground"
             >
               {isComposerOpen ? "收起发帖" : "发布新帖"}
             </button>
           ) : (
             <Link
               href="/login"
-              className="text-sm font-medium text-neutral-700 hover:text-neutral-950"
+              className="text-sm font-medium text-foreground hover:text-foreground"
             >
               登录后发帖
             </Link>
@@ -86,7 +86,7 @@ export function HomeFeed({ posts, currentUser }: HomeFeedProps) {
                 className={
                   isActive
                     ? "rounded-full bg-neutral-900 px-3 py-1.5 font-medium text-white"
-                    : "rounded-full border border-neutral-200 px-3 py-1.5 font-medium text-neutral-500 hover:border-neutral-300 hover:text-neutral-800"
+                    : "rounded-full border border-border px-3 py-1.5 font-medium text-muted-foreground hover:border-border hover:text-foreground"
                 }
               >
                 {filterLabel}
@@ -97,14 +97,14 @@ export function HomeFeed({ posts, currentUser }: HomeFeedProps) {
 
         <div className="mt-10 grid gap-4">
           {visiblePosts.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-neutral-200 px-6 py-12 text-center">
-              <p className="text-sm text-neutral-500">
+            <div className="rounded-2xl border border-dashed border-border px-6 py-12 text-center">
+              <p className="text-sm text-muted-foreground">
                 还没有内容。登录后发布第一条讨论吧。
               </p>
               {!currentUser ? (
                 <Link
                   href="/register"
-                  className="mt-3 inline-block text-sm font-medium text-neutral-900 underline"
+                  className="mt-3 inline-block text-sm font-medium text-foreground underline"
                 >
                   成为创始成员
                 </Link>
@@ -114,15 +114,15 @@ export function HomeFeed({ posts, currentUser }: HomeFeedProps) {
             visiblePosts.map((post) => (
               <article
                 key={post.id}
-                className="rounded-2xl border border-neutral-200 bg-white p-5 transition hover:border-neutral-300 hover:bg-neutral-50/60 sm:p-6"
+                className="rounded-2xl border border-border bg-card p-5 transition hover:border-border hover:bg-secondary/60 sm:p-6"
               >
                 <div className="flex flex-wrap items-center gap-3">
-                  <div className="flex size-10 items-center justify-center rounded-full bg-neutral-100 text-sm font-semibold text-neutral-700">
+                  <div className="flex size-10 items-center justify-center rounded-full bg-muted text-sm font-semibold text-foreground">
                     {post.authorInitial}
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-medium text-neutral-900">
+                      <p className="text-sm font-medium text-foreground">
                         {post.authorName}
                       </p>
                       {post.isEarlyMember && post.founderRank ? (
@@ -130,20 +130,20 @@ export function HomeFeed({ posts, currentUser }: HomeFeedProps) {
                           {formatFounderBadgeTitle(post.founderRank)}
                         </span>
                       ) : null}
-                      <span className="text-xs text-neutral-400">
+                      <span className="text-xs text-muted-foreground">
                         {post.publishedAtLabel}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-xs text-neutral-400">
+                    <p className="mt-0.5 text-xs text-muted-foreground">
                       {post.category as PostCategory}
                     </p>
                   </div>
                 </div>
 
-                <h3 className="mt-4 text-lg font-semibold tracking-tight text-neutral-950 sm:text-xl">
+                <h3 className="mt-4 text-lg font-semibold tracking-tight text-foreground sm:text-xl">
                   {post.title}
                 </h3>
-                <p className="mt-2 text-sm leading-6 text-neutral-500 sm:text-base">
+                <p className="mt-2 text-sm leading-6 text-muted-foreground sm:text-base">
                   {post.summary}
                 </p>
 
@@ -152,7 +152,7 @@ export function HomeFeed({ posts, currentUser }: HomeFeedProps) {
                     {post.tags.map((tag) => (
                       <span
                         key={`${post.id}-${tag}`}
-                        className="rounded-full bg-neutral-100 px-2.5 py-1 text-xs font-medium text-neutral-600"
+                        className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground"
                       >
                         {tag}
                       </span>
@@ -160,7 +160,7 @@ export function HomeFeed({ posts, currentUser }: HomeFeedProps) {
                   </div>
                 ) : null}
 
-                <div className="mt-5 flex flex-wrap items-center gap-4 text-xs text-neutral-400 sm:text-sm">
+                <div className="mt-5 flex flex-wrap items-center gap-4 text-xs text-muted-foreground sm:text-sm">
                   <span className="inline-flex items-center gap-1.5">
                     <Heart className="size-3.5" />
                     {post.likes}

@@ -39,7 +39,7 @@ export default async function Home() {
       ]);
 
     return (
-      <div className="flex min-h-screen w-full flex-col bg-white">
+      <div className="flex min-h-screen w-full flex-col bg-background">
         <SiteHeader currentUser={currentUser} />
         <main className="flex-1">
           <HomeHero currentUser={currentUser} stats={stats} />
@@ -58,16 +58,16 @@ export default async function Home() {
   } catch (error) {
     console.error("[home] render failed", error);
     return (
-      <div className="flex min-h-screen w-full flex-col bg-white">
+      <div className="flex min-h-screen w-full flex-col bg-background">
         <SiteHeader currentUser={null} />
         <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center px-6 py-24 text-center">
-          <p className="text-sm tracking-[0.16em] text-neutral-400 uppercase">
+          <p className="text-sm tracking-[0.16em] text-muted-foreground uppercase">
             Telos
           </p>
-          <h1 className="mt-4 text-2xl font-semibold text-neutral-900">
+          <h1 className="mt-4 text-2xl font-semibold text-foreground">
             页面暂时不可用
           </h1>
-          <p className="mt-3 max-w-md text-sm leading-6 text-neutral-500">
+          <p className="mt-3 max-w-md text-sm leading-6 text-muted-foreground">
             服务端加载出错。请刷新重试；若持续出现，请检查 Vercel 函数日志。
           </p>
           <a

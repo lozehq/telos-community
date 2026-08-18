@@ -1,8 +1,8 @@
 export default function GlobalLoading() {
   return (
-    <div className="flex min-h-screen w-full flex-col bg-white">
+    <div className="flex min-h-screen w-full flex-col bg-card">
       {/* Header skeleton */}
-      <div className="flex h-16 items-center justify-between border-b border-neutral-100 px-6">
+      <div className="flex h-16 items-center justify-between border-b border-border px-6">
         <div className="h-6 w-24 animate-pulse rounded bg-neutral-200" />
         <div className="flex items-center gap-4">
           <div className="h-4 w-16 animate-pulse rounded bg-neutral-200" />
@@ -28,14 +28,14 @@ export default function GlobalLoading() {
           {Array.from({ length: 6 }).map((_, index) => (
             <div
               key={index}
-              className="flex flex-col gap-3 rounded-xl border border-neutral-100 p-5"
+              className="flex flex-col gap-3 rounded-xl border border-border p-5"
             >
               <div className="h-4 w-3/4 animate-pulse rounded bg-neutral-200" />
-              <div className="h-3 w-full animate-pulse rounded bg-neutral-100" />
-              <div className="h-3 w-5/6 animate-pulse rounded bg-neutral-100" />
+              <div className="h-3 w-full animate-pulse rounded bg-muted" />
+              <div className="h-3 w-5/6 animate-pulse rounded bg-muted" />
               <div className="mt-2 flex gap-2">
-                <div className="h-5 w-12 animate-pulse rounded-full bg-neutral-100" />
-                <div className="h-5 w-12 animate-pulse rounded-full bg-neutral-100" />
+                <div className="h-5 w-12 animate-pulse rounded-full bg-muted" />
+                <div className="h-5 w-12 animate-pulse rounded-full bg-muted" />
               </div>
             </div>
           ))}

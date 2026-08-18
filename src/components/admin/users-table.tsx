@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowUpDown, Download } from "lucide-react";
+import Link from "next/link";
+import { ArrowUpDown, Download, UserCog } from "lucide-react";
 import type { AdminUserListItem } from "@/lib/user-store";
 import { formatFounderBadgeTitle } from "@/lib/founder-badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -33,7 +34,7 @@ function csvDownload(rows: AdminUserListItem[]) {
     u.email,
     u.role,
     u.founderRank ?? "",
-    new Date(u.createdAt).toLocaleString("zh-CN"),
+    new Date(u.createdAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }),
   ]);
   const csv = [header, ...body]
     .map((row) => row.map(escape).join(","))
@@ -138,15 +139,16 @@ export function UsersTable({ users }: { users: AdminUserListItem[] }) {
                   注册时间 <ArrowUpDown className="size-3 opacity-50" />
                 </span>
               </TableHead>
+              <TableHead>管理</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {pageRows.length === 0 ? (
-              <TableEmpty colSpan={5}>暂无用户</TableEmpty>
+              <TableEmpty colSpan={6}>暂无用户</TableEmpty>
             ) : (
               pageRows.map((user) => (
                 <TableRow key={user.id}>
-                  <TableCell className="font-medium text-neutral-900">
+                  <TableCell className="font-medium text-foreground">
                     {user.displayName}
                   </TableCell>
                   <TableCell className="text-muted-foreground">
@@ -157,13 +159,22 @@ export function UsersTable({ users }: { users: AdminUserListItem[] }) {
                       {user.role === "admin" ? "管理员" : "成员"}
                     </Badge>
                   </TableCell>
-                  <TableCell className="text-neutral-600">
+                  <TableCell className="text-muted-foreground">
                     {user.founderRank
                       ? formatFounderBadgeTitle(user.founderRank)
                       : "—"}
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-muted-foreground">
-                    {new Date(user.createdAt).toLocaleString("zh-CN")}
+                    {new Date(user.createdAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })}
+                  </TableCell>
+                  <TableCell>
+                    <Link
+                      href={`/admin/accounts?focus=${user.id}`}
+                      className="inline-flex items-center gap-1 text-xs text-brand hover:underline"
+                    >
+                      <UserCog className="size-3.5" />
+                      管理
+                    </Link>
                   </TableCell>
                 </TableRow>
               ))

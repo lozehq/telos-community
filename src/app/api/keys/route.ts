@@ -36,6 +36,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "请先登录" }, { status: 401 });
     }
 
+    // 邮箱绑定门禁:老账号(验证码上线前注册)必须先在站内完成邮箱绑定,
+    // 才能继续创建 API 密钥 —— 防止匿名一次性邮箱账号无限开 key。
+    if (!currentUser.emailVerified && !currentUser.isAdmin) {
+      return NextResponse.json(
+        { error: "请先在页面顶部横幅完成邮箱绑定，再创建 API 密钥" },
+        { status: 403 },
+      );
+    }
+
     const bodyResult = await readJsonBody(request, BODY_LIMITS.standard);
     if (!bodyResult.ok) {
       return bodyResult.response;

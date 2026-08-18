@@ -128,7 +128,7 @@ export function FooterTapedDesign() {
           </p>
           <Link
             href="/register"
-            className="mt-8 inline-flex items-center gap-2.5 rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-[#3D3EE0] shadow-[0_8px_30px_rgba(0,0,0,0.12)] transition hover:bg-white/95 hover:shadow-[0_10px_36px_rgba(0,0,0,0.16)]"
+            className="mt-8 inline-flex items-center gap-2.5 rounded-full bg-card px-5 py-2.5 text-sm font-semibold text-[#3D3EE0] shadow-[0_8px_30px_rgba(0,0,0,0.12)] transition hover:bg-card/95 hover:shadow-[0_10px_36px_rgba(0,0,0,0.16)]"
           >
             <TelosLogo size={18} className="rounded-[4px]" />
             成为创始成员

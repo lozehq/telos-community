@@ -30,7 +30,18 @@ export type ModelConfig = {
   baseOutputPrice?: number;
   baseCachePrice?: number;
   requestPrice?: number;
+  /**
+   * 缓存省钱开关(默认 true)。false 时:命中缓存的 token 不再按缓存价折扣,
+   * 而是按输入价全额计费;Anthropic 请求的 cache_control 标记会在转发前被
+   * 剥离(避免平台反贴 cache 写入费);前台不再展示缓存价与「缓存节省」。
+   */
+  cacheEnabled?: boolean;
   description?: string;
+  /**
+   * 模型别名:客户端用这些名字调用时解析到本模型(解决非标模型名 404)。
+   * 例如 aliases: ["claude-3-5-sonnet-latest"] → 解析到 claude-sonnet-5。
+   */
+  aliases?: string[];
 };
 
 /**
@@ -116,28 +127,33 @@ export type PriceTriple = {
 };
 
 /**
- * Real vendor list price anchor (USD / 1M tokens) by model family. The platform
- * multiplier is applied ON TOP of this; this is never multiplied itself, so it
- * stays a stable base regardless of how many times the multiplier changes.
- *   Opus    $15 / $75    (Claude 3 Opus)
- *   Sonnet  $3  / $15    (Claude 3.5 Sonnet)
- *   Haiku   $0.8 / $4    (Claude 3.5 Haiku)
- *   Kimi K3 $15 / $75    (flagship — priced at the Opus tier per product decision)
- *   GLM-5.2 $1.4 / $4.4  (Z.ai list price, 2026-08)
- *   open    $0.2 / $0.6  (hosted open-weight)
- * Cache is priced at ~10% of the input rate.
+ * Real vendor list price anchor (USD / 1M tokens) by model family, verified
+ * against vendor pricing pages on 2026-08-13:
+ *   Opus 4.5+  $5 / $25     (Anthropic repriced Opus; cache read $0.50)
+ *   Sonnet 5   $2 / $10     (cache read $0.20)
+ *   Sonnet 4.x $3 / $15     (cache read $0.30)
+ *   Haiku 4.5  $1 / $5      (cache read $0.10)
+ *   Kimi K3    $3 / $15     (Moonshot list price; cache hit $0.30)
+ *   GLM-5.2    $1.4 / $4.4  (Z.ai list price)
+ *   open       $0.2 / $0.6  (hosted open-weight)
+ * The platform multiplier is applied ON TOP of this; this is never multiplied
+ * itself, so it stays a stable base regardless of how many times the
+ * multiplier changes. Cache price is the cache-READ rate (~10% of input).
  */
 export function basePriceFor(modelId: string): PriceTriple {
   const id = modelId.toLowerCase();
   if (id.includes("opus"))
-    return { inputPrice: 15, outputPrice: 75, cachePrice: 1.5 };
+    return { inputPrice: 5, outputPrice: 25, cachePrice: 0.5 };
+  // Sonnet 5 is cheaper than the 4.x generation — check it first.
+  if (id.includes("sonnet-5") || id.includes("sonnet5"))
+    return { inputPrice: 2, outputPrice: 10, cachePrice: 0.2 };
   if (id.includes("sonnet"))
     return { inputPrice: 3, outputPrice: 15, cachePrice: 0.3 };
   if (id.includes("haiku"))
-    return { inputPrice: 0.8, outputPrice: 4, cachePrice: 0.08 };
-  // Kimi K3 is billed at the Opus tier (product decision, not a vendor rate).
+    return { inputPrice: 1, outputPrice: 5, cachePrice: 0.1 };
+  // Kimi K3 list price (Moonshot, 2026-07): $3 / $15, cache hits $0.30.
   if (id.includes("kimi"))
-    return { inputPrice: 15, outputPrice: 75, cachePrice: 1.5 };
+    return { inputPrice: 3, outputPrice: 15, cachePrice: 0.3 };
   // GLM-5.2 (Z.ai) list price: $1.40 in / $4.40 out per 1M tokens.
   if (id.includes("glm"))
     return { inputPrice: 1.4, outputPrice: 4.4, cachePrice: 0.14 };
@@ -276,4 +292,89 @@ export function mergeUpstreamModels(
     byId.set(remote.id, toConfig(remote));
   }
   return [...byId.values()];
+}
+
+/* ------------------------------------------------------------------------ */
+/* 预置价格档位(定价解耦)                                                    */
+/* ------------------------------------------------------------------------ */
+
+/**
+ * Preset price tiers. Each tier re-derives a model's EFFECTIVE price from its
+ * stable base anchor × the tier's factor. Because tiers always compute from the
+ * base (never from the current price), applying a tier is idempotent and never
+ * compounds — same guarantee as the global multiplier, but scoped to a chosen
+ * subset of models.
+ *
+ * Decoupled semantics: a model's stored inputPrice/outputPrice/cachePrice IS
+ * the final billed price. Tiers and the global multiplier are just batch tools
+ * to set those fields; editing a model's price directly always wins.
+ */
+export type PricePresetId = "free" | "standard" | "premium";
+
+export type PricePreset = {
+  id: PricePresetId;
+  label: string;
+  description: string;
+  /** Multiplier applied to the model's base price. */
+  factor: number;
+};
+
+export const PRICE_PRESETS: readonly PricePreset[] = [
+  {
+    id: "free",
+    label: "公益档",
+    description: "基准价 × 0.5,面向分享/公益用途的低价",
+    factor: 0.5,
+  },
+  {
+    id: "standard",
+    label: "标准档",
+    description: "基准价 × 1,即真实厂商价",
+    factor: 1,
+  },
+  {
+    id: "premium",
+    label: "旗舰档",
+    description: "基准价 × 2,面向高优先级/高成本场景",
+    factor: 2,
+  },
+] as const;
+
+export function getPricePreset(id: string): PricePreset | null {
+  return PRICE_PRESETS.find((preset) => preset.id === id) ?? null;
+}
+
+/**
+ * Apply a price preset to the given subset of models (by id). Only the listed
+ * models are re-priced; others are returned unchanged. Token-billed models are
+ * re-derived from base × factor; request-billed models scale their flat price
+ * by the same factor. Pure function — returns a new array.
+ */
+export function applyPricePreset(
+  models: ModelConfig[],
+  presetId: PricePresetId,
+  modelIds: string[],
+): ModelConfig[] {
+  const preset = getPricePreset(presetId);
+  if (!preset) return models;
+  const targets = new Set(modelIds);
+
+  return models.map((model) => {
+    if (!targets.has(model.id)) return model;
+    if (model.billing === "request") {
+      const baseRequest = model.requestPrice ?? 0;
+      return { ...model, requestPrice: roundPrice(baseRequest * preset.factor) };
+    }
+    const base = resolveBasePrice(model);
+    const effective = applyMultiplier(base, preset.factor);
+    return {
+      ...model,
+      baseInputPrice: base.inputPrice,
+      baseOutputPrice: base.outputPrice,
+      baseCachePrice: base.cachePrice,
+      inputPrice: effective.inputPrice,
+      outputPrice: effective.outputPrice,
+      cachePrice: effective.cachePrice,
+    };
+  });
 }

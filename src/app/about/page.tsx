@@ -14,7 +14,7 @@ export default async function AboutPage() {
   const currentUser = await getCurrentUser();
 
   return (
-    <div className="flex min-h-screen w-full flex-col bg-white">
+    <div className="flex min-h-screen w-full flex-col bg-background">
       <SiteHeader currentUser={currentUser} />
       <main className="flex-1">
         <AboutTelosContent />

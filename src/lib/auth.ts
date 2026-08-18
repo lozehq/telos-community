@@ -2,6 +2,7 @@ import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import type { PublicUserProfile, UserRole } from "@/lib/user-store";
 import {
+  attachMemberPlanToProfile,
   findUserById,
   getFounderRankByUserId,
   toPublicUserProfile,
@@ -139,7 +140,9 @@ export async function getCurrentUser(): Promise<PublicUserProfile | null> {
     }
 
     const userRecord = await findUserById(sessionPayload.sub);
-    if (!userRecord) {
+    // Banned accounts (封号) lose session resolution immediately, so every
+    // authenticated page/API treats them as logged out.
+    if (!userRecord || userRecord.banned) {
       return null;
     }
 
@@ -147,7 +150,8 @@ export async function getCurrentUser(): Promise<PublicUserProfile | null> {
       ? await getFounderRankByUserId(userRecord.id)
       : null;
 
-    return toPublicUserProfile(userRecord, founderRank);
+    const profile = toPublicUserProfile(userRecord, founderRank);
+    return attachMemberPlanToProfile(profile);
   } catch (error) {
     console.warn("[auth] getCurrentUser failed", error);
     return null;

@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { getDeviceFingerprint, getDeviceFlags } from "@/lib/device-fp";
 
 type RegisterApiResponse = {
   error?: string;
@@ -20,9 +21,58 @@ export function RegisterForm() {
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSendingCode, setIsSendingCode] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+  const [codeSentTo, setCodeSentTo] = useState("");
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setInterval(() => {
+      setCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldown]);
+
+  async function handleSendCode() {
+    setErrorMessage("");
+    const trimmedEmail = email.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setErrorMessage("请先输入有效邮箱，再获取验证码");
+      return;
+    }
+    setIsSendingCode(true);
+    try {
+      const response = await fetch("/api/auth/send-code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ email: trimmedEmail }),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        message?: string;
+      };
+      if (!response.ok) {
+        setErrorMessage(data.error ?? `发送失败（${response.status}）`);
+        // 已注册 / 冷却中也算"已占用",不启动本地倒计时(冷却由服务端控制)。
+        if (response.status === 429 && data.error?.includes("60 秒")) {
+          setCooldown(60);
+        }
+        return;
+      }
+      setCodeSentTo(trimmedEmail);
+      setCooldown(60);
+      setSuccessMessage(data.message ?? "验证码已发送，请查收邮件");
+    } catch {
+      setErrorMessage("无法连接服务器，请稍后重试");
+    } finally {
+      setIsSendingCode(false);
+    }
+  }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -31,14 +81,26 @@ export function RegisterForm() {
     setIsSubmitting(true);
 
     try {
+      // Device fingerprint lets the server link accounts registered from the
+      // same device, even when the abuser rotates IPs over VPN. Environment
+      // flags (webdriver/headless/VM) expose scripted registration farms.
+      const deviceFp = await getDeviceFingerprint();
+      const deviceFlags = getDeviceFlags();
       const response = await fetch("/api/auth/register", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(deviceFp ? { "x-device-fp": deviceFp } : {}),
+          ...(deviceFlags.length > 0
+            ? { "x-device-flags": deviceFlags.join(",") }
+            : {}),
+        },
         credentials: "same-origin",
         body: JSON.stringify({
           displayName: displayName.trim(),
           email: email.trim(),
           password,
+          code: code.trim(),
         }),
       });
 
@@ -107,6 +169,44 @@ export function RegisterForm() {
       </div>
 
       <div className="space-y-2">
+        <Label htmlFor="code">邮箱验证码</Label>
+        <div className="flex gap-2">
+          <Input
+            id="code"
+            name="code"
+            inputMode="numeric"
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+            placeholder="6 位数字"
+            required
+            maxLength={6}
+            autoComplete="one-time-code"
+            className="flex-1"
+          />
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleSendCode}
+            disabled={isSendingCode || cooldown > 0}
+            className="shrink-0"
+          >
+            {isSendingCode
+              ? "发送中…"
+              : cooldown > 0
+                ? `${cooldown}s 后重发`
+                : codeSentTo
+                  ? "重新发送"
+                  : "获取验证码"}
+          </Button>
+        </div>
+        {codeSentTo ? (
+          <p className="text-xs text-muted-foreground">
+            验证码已发送至 {codeSentTo}，10 分钟内有效。没收到请检查垃圾邮件。
+          </p>
+        ) : null}
+      </div>
+
+      <div className="space-y-2">
         <Label htmlFor="password">密码</Label>
         <Input
           id="password"
@@ -131,10 +231,10 @@ export function RegisterForm() {
         <div className="space-y-1">
           <p className="text-sm text-red-600">{errorMessage}</p>
           {errorMessage.includes("已注册") ? (
-            <p className="text-sm text-neutral-500">
+            <p className="text-sm text-muted-foreground">
               <Link
                 href="/login"
-                className="font-medium text-neutral-900 underline"
+                className="font-medium text-foreground underline"
               >
                 去登录
               </Link>
@@ -154,9 +254,9 @@ export function RegisterForm() {
         {isSubmitting ? "注册中…" : "成为创始成员"}
       </Button>
 
-      <p className="text-center text-sm text-neutral-500">
+      <p className="text-center text-sm text-muted-foreground">
         已有账号？{" "}
-        <Link href="/login" className="font-medium text-neutral-900 underline">
+        <Link href="/login" className="font-medium text-foreground underline">
           去登录
         </Link>
       </p>

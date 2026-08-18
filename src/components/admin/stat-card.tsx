@@ -24,7 +24,7 @@ export function StatCard({
     emerald: "bg-emerald-50 text-emerald-600",
     sky: "bg-sky-50 text-sky-600",
     amber: "bg-amber-50 text-amber-600",
-    neutral: "bg-neutral-100 text-neutral-600",
+    neutral: "bg-muted text-muted-foreground",
   }[accent];
 
   return (
@@ -32,7 +32,7 @@ export function StatCard({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs text-muted-foreground">{label}</p>
-          <p className="mt-1.5 text-2xl font-semibold tracking-tight text-neutral-900 tabular-nums">
+          <p className="mt-1.5 text-2xl font-semibold tracking-tight text-foreground tabular-nums">
             {value}
           </p>
           {sub ? (

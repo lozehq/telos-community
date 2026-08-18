@@ -1,11 +1,18 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Check, Copy, KeyRound, Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { formatCredits } from "@/lib/pricing";
-import { cn } from "@/lib/utils";
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+} from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/admin/confirm-dialog";
+import type { ApiKeyRecord } from "@/components/account/account-dashboard";
 
 // Mount gate: server + first client render return false, then true after
 // hydration. Lets us read window-only values without a hydration mismatch and
@@ -14,34 +21,36 @@ const subscribeToNothing = () => () => {};
 const getMountedClientSnapshot = () => true;
 const getMountedServerSnapshot = () => false;
 
-type ApiKeyRecord = {
-  keyId: string;
-  name: string;
-  prefix: string;
-  createdAt: string;
-  lastUsedAt: string | null;
-  revoked: boolean;
-};
+function formatDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("zh-CN", { timeZone: "Asia/Shanghai" });
+}
 
-type QuotaSnapshot = {
-  limitCredits: number;
-  usedCredits: number;
-  remainingCredits: number;
-};
+function formatLastUsed(iso: string | null): string {
+  if (!iso) return "从未使用";
+  return `最近使用 ${new Date(iso).toLocaleString("zh-CN", { hour12: false, timeZone: "Asia/Shanghai" })}`;
+}
 
 /**
- * Personal-center panel: credit quota progress, key list, create/revoke,
- * and copy-paste integration snippets for Claude Code + OpenAI clients.
+ * API key card: create, one-time plaintext reveal, list with confirmed revoke,
+ * and copy-paste integration snippets. Data is owned by AccountDashboard; this
+ * panel only triggers mutations and asks the dashboard to refetch.
  */
-export function ApiKeysPanel() {
-  const [keys, setKeys] = useState<ApiKeyRecord[]>([]);
-  const [quota, setQuota] = useState<QuotaSnapshot | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+export function ApiKeysPanel({
+  keys,
+  loading,
+  onKeysChanged,
+}: {
+  keys: ApiKeyRecord[];
+  loading: boolean;
+  onKeysChanged: () => Promise<void>;
+}) {
   const [isCreating, setIsCreating] = useState(false);
   const [newKeyName, setNewKeyName] = useState("");
   const [freshKey, setFreshKey] = useState<string | null>(null);
   const [copiedTarget, setCopiedTarget] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState("");
+  const [revokeTarget, setRevokeTarget] = useState<ApiKeyRecord | null>(null);
+  const [isRevoking, setIsRevoking] = useState(false);
 
   // Only read the real origin after hydration; SSR/first render use a placeholder.
   const isMounted = useSyncExternalStore(
@@ -50,31 +59,6 @@ export function ApiKeysPanel() {
     getMountedServerSnapshot,
   );
   const origin = isMounted ? window.location.origin : "https://<域名>";
-
-  async function loadKeys() {
-    try {
-      const response = await fetch("/api/keys", { cache: "no-store" });
-      if (!response.ok) return;
-      const data = (await response.json()) as {
-        keys: ApiKeyRecord[];
-        quota: QuotaSnapshot;
-      };
-      setKeys(data.keys ?? []);
-      setQuota(data.quota ?? null);
-    } catch {
-      // ignore transient failures
-    } finally {
-      setIsLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    // Local async loader so setState only runs after an await (lint-clean).
-    const initialLoad = async () => {
-      await loadKeys();
-    };
-    void initialLoad();
-  }, []);
 
   async function handleCreate() {
     setIsCreating(true);
@@ -96,7 +80,7 @@ export function ApiKeysPanel() {
       }
       setFreshKey(data.plaintextKey ?? null);
       setNewKeyName("");
-      await loadKeys();
+      await onKeysChanged();
     } catch {
       setErrorMessage("网络异常，请稍后重试");
     } finally {
@@ -104,14 +88,21 @@ export function ApiKeysPanel() {
     }
   }
 
-  async function handleRevoke(keyId: string) {
+  async function handleConfirmRevoke() {
+    if (!revokeTarget) return;
+    setIsRevoking(true);
     try {
-      const response = await fetch(`/api/keys/${keyId}`, { method: "DELETE" });
+      const response = await fetch(`/api/keys/${revokeTarget.keyId}`, {
+        method: "DELETE",
+      });
       if (response.ok) {
-        await loadKeys();
+        setRevokeTarget(null);
+        await onKeysChanged();
       }
     } catch {
       // ignore
+    } finally {
+      setIsRevoking(false);
     }
   }
 
@@ -125,56 +116,36 @@ export function ApiKeysPanel() {
     }
   }
 
-  const usedPct =
-    quota && quota.limitCredits > 0
-      ? Math.min(100, (quota.usedCredits / quota.limitCredits) * 100)
-      : 0;
-
   return (
-    <section className="space-y-6">
-      <div className="flex items-center gap-2">
-        <KeyRound className="size-5 text-neutral-700" />
-        <h2 className="text-lg font-semibold text-neutral-900">免费 API</h2>
-      </div>
-
-      {/* Quota */}
-      <div className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
-        <div className="flex items-end justify-between">
-          <div>
-            <p className="text-sm text-neutral-400">剩余额度</p>
-            <p className="mt-1 text-2xl font-semibold text-neutral-900">
-              {quota ? formatCredits(quota.remainingCredits) : "—"}
-              <span className="ml-1 text-sm font-normal text-neutral-400">
-                / {quota ? formatCredits(quota.limitCredits) : "—"} 额度
-              </span>
-            </p>
-          </div>
-          <p className="text-xs text-neutral-400">
-            已用 {quota ? formatCredits(quota.usedCredits) : "—"}
-          </p>
-        </div>
-        <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-neutral-100">
-          <div
-            className={cn(
-              "h-full rounded-full transition-all",
-              usedPct > 90 ? "bg-red-500" : "bg-violet-500",
-            )}
-            style={{ width: `${usedPct}%` }}
-          />
-        </div>
-      </div>
-
-      {/* Create */}
-      <div className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
-        <p className="text-sm font-medium text-neutral-900">创建 API 密钥</p>
-        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <KeyRound className="size-4" />
+          API 密钥
+          {keys.length > 0 ? (
+            <span className="text-xs font-normal text-muted-foreground">
+              {keys.length} 个
+            </span>
+          ) : null}
+        </CardTitle>
+        <CardDescription>
+          密钥仅在创建时显示一次，请妥善保存
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-5">
+        {/* Create */}
+        <div className="flex flex-col gap-2 sm:flex-row">
           <Input
             value={newKeyName}
             onChange={(event) => setNewKeyName(event.target.value)}
             placeholder="密钥名称（可选，如 Claude Code）"
             maxLength={40}
           />
-          <Button onClick={handleCreate} disabled={isCreating}>
+          <Button
+            onClick={handleCreate}
+            disabled={isCreating}
+            className="shrink-0"
+          >
             {isCreating ? (
               <Loader2 className="size-4 animate-spin" />
             ) : (
@@ -183,16 +154,17 @@ export function ApiKeysPanel() {
           </Button>
         </div>
         {errorMessage ? (
-          <p className="mt-2 text-sm text-red-600">{errorMessage}</p>
+          <p className="text-sm text-destructive">{errorMessage}</p>
         ) : null}
 
+        {/* One-time plaintext reveal */}
         {freshKey ? (
-          <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
-            <p className="text-xs font-medium text-emerald-800">
+          <div className="rounded-lg border border-success/40 bg-success/10 p-3">
+            <p className="text-xs font-medium text-success">
               密钥已创建，仅显示一次，请立即复制：
             </p>
             <div className="mt-2 flex items-center gap-2">
-              <code className="min-w-0 flex-1 truncate rounded bg-white px-2 py-1.5 font-mono text-xs text-neutral-800">
+              <code className="min-w-0 flex-1 truncate rounded bg-card px-2 py-1.5 font-mono text-xs text-foreground">
                 {freshKey}
               </code>
               <Button
@@ -202,7 +174,7 @@ export function ApiKeysPanel() {
                 onClick={() => copy(freshKey, "fresh")}
               >
                 {copiedTarget === "fresh" ? (
-                  <Check className="size-4 text-emerald-600" />
+                  <Check className="size-4 text-success" />
                 ) : (
                   <Copy className="size-4" />
                 )}
@@ -210,43 +182,42 @@ export function ApiKeysPanel() {
             </div>
           </div>
         ) : null}
-      </div>
 
-      {/* Keys list */}
-      <div className="rounded-2xl border border-neutral-200 bg-white shadow-sm">
-        <div className="border-b border-neutral-100 px-5 py-3">
-          <p className="text-sm font-medium text-neutral-900">我的密钥</p>
-        </div>
-        {isLoading ? (
-          <div className="px-5 py-8 text-center text-sm text-neutral-400">
+        {/* Keys list */}
+        {loading ? (
+          <p className="py-4 text-center text-sm text-muted-foreground">
             加载中…
-          </div>
+          </p>
         ) : keys.length === 0 ? (
-          <div className="px-5 py-8 text-center text-sm text-neutral-400">
+          <p className="py-4 text-center text-sm text-muted-foreground">
             还没有密钥，创建一个开始使用。
-          </div>
+          </p>
         ) : (
-          <ul className="divide-y divide-neutral-100">
+          <ul className="divide-y divide-border">
             {keys.map((key) => (
               <li
                 key={key.keyId}
-                className="flex items-center justify-between gap-3 px-5 py-3"
+                className="flex items-center justify-between gap-3 py-3"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-neutral-900">
+                  <p className="truncate text-sm font-medium text-foreground">
                     {key.name}
                   </p>
-                  <p className="mt-0.5 font-mono text-xs text-neutral-400">
-                    {key.prefix}••••••••　·　
-                    {new Date(key.createdAt).toLocaleDateString("zh-CN")}
+                  <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
+                    {key.prefix}••••••••
+                    <span className="mx-1.5 text-border">|</span>
+                    {formatDate(key.createdAt)} 创建
+                    <span className="mx-1.5 text-border">|</span>
+                    {formatLastUsed(key.lastUsedAt)}
                   </p>
                 </div>
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
-                  onClick={() => handleRevoke(key.keyId)}
-                  className="text-neutral-400 hover:text-red-600"
+                  onClick={() => setRevokeTarget(key)}
+                  className="shrink-0 text-muted-foreground hover:text-destructive"
+                  title="吊销密钥"
                 >
                   <Trash2 className="size-4" />
                 </Button>
@@ -254,37 +225,52 @@ export function ApiKeysPanel() {
             ))}
           </ul>
         )}
-      </div>
 
-      {/* Integration snippets */}
-      <div className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
-        <p className="text-sm font-medium text-neutral-900">接入方式</p>
-
-        <div className="mt-3 space-y-4">
-          <div>
-            <p className="mb-1.5 text-xs font-medium text-neutral-500">
-              Claude Code（Anthropic 格式）
-            </p>
-            <SnippetBlock
-              text={`export ANTHROPIC_BASE_URL="${origin}/api"\nexport ANTHROPIC_AUTH_TOKEN="sk-telos-你的密钥"`}
-              onCopy={(t) => copy(t, "claude")}
-              copied={copiedTarget === "claude"}
-            />
-          </div>
-
-          <div>
-            <p className="mb-1.5 text-xs font-medium text-neutral-500">
-              OpenAI 兼容工具
-            </p>
-            <SnippetBlock
-              text={`base_url = "${origin}/api/v1"\napi_key  = "sk-telos-你的密钥"`}
-              onCopy={(t) => copy(t, "openai")}
-              copied={copiedTarget === "openai"}
-            />
+        {/* Integration snippets */}
+        <div className="border-t border-border pt-4">
+          <p className="text-sm font-medium text-foreground">接入方式</p>
+          <div className="mt-3 grid gap-4 lg:grid-cols-2">
+            <div>
+              <p className="mb-1.5 text-xs font-medium text-muted-foreground">
+                Claude Code（Anthropic 格式）
+              </p>
+              <SnippetBlock
+                text={`export ANTHROPIC_BASE_URL="${origin}/api"\nexport ANTHROPIC_AUTH_TOKEN="sk-telos-你的密钥"`}
+                onCopy={(text) => copy(text, "claude")}
+                copied={copiedTarget === "claude"}
+              />
+            </div>
+            <div>
+              <p className="mb-1.5 text-xs font-medium text-muted-foreground">
+                OpenAI 兼容工具
+              </p>
+              <SnippetBlock
+                text={`export OPENAI_BASE_URL="${origin}/api/v1"\nexport OPENAI_API_KEY="sk-telos-你的密钥"`}
+                onCopy={(text) => copy(text, "openai")}
+                copied={copiedTarget === "openai"}
+              />
+            </div>
           </div>
         </div>
-      </div>
-    </section>
+      </CardContent>
+
+      <ConfirmDialog
+        open={revokeTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setRevokeTarget(null);
+        }}
+        title="吊销密钥"
+        description={
+          revokeTarget
+            ? `确定吊销「${revokeTarget.name}」（${revokeTarget.prefix}••••••••）吗？吊销后使用该密钥的调用将立即失败，且无法恢复。`
+            : undefined
+        }
+        confirmText="吊销"
+        destructive
+        loading={isRevoking}
+        onConfirm={handleConfirmRevoke}
+      />
+    </Card>
   );
 }
 

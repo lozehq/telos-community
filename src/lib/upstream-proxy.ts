@@ -43,6 +43,7 @@ function zeroUsageEntry(
   model: ModelConfig,
   endpoint: ProxyEndpoint,
   audit: AuditContext,
+  meta?: { status?: number; latencyMs?: number; error?: string },
 ): UsageLogEntry {
   return {
     ts: Date.now(),
@@ -51,11 +52,32 @@ function zeroUsageEntry(
     inputTokens: 0,
     outputTokens: 0,
     totalTokens: 0,
+    cachedTokens: 0,
     cost: 0,
     keyId: audit.keyId,
     keyPrefix: audit.keyPrefix,
     ip: audit.ip,
+    status: meta?.status,
+    latencyMs: meta?.latencyMs,
+    error: meta?.error,
   };
+}
+
+/** 从上游错误响应体里摘录人类可读的错误信息(排障用,截断防超长)。 */
+function extractUpstreamError(raw: string): string {
+  try {
+    const parsed = JSON.parse(raw) as {
+      error?: { message?: string; type?: string };
+      message?: string;
+    };
+    const message = parsed.error?.message ?? parsed.message;
+    if (typeof message === "string" && message.trim()) {
+      return message.trim().slice(0, 300);
+    }
+  } catch {
+    // non-JSON body
+  }
+  return raw.trim().slice(0, 300) || "unknown upstream error";
 }
 
 /** Update the accumulator from one parsed SSE/JSON object (both formats). */
@@ -95,7 +117,19 @@ function absorbUsage(
   } else {
     const usage = record.usage as Record<string, number> | undefined;
     if (usage) {
-      acc.inputTokens = usage.prompt_tokens ?? acc.inputTokens;
+      // OpenAI spec: prompt_tokens INCLUDES cached tokens
+      // (prompt_tokens_details.cached_tokens). Split them out so cached tokens
+      // are billed at the cache rate instead of the full input rate, and so
+      // the token totals stay exact either way.
+      const details = usage.prompt_tokens_details as
+        | { cached_tokens?: number }
+        | undefined;
+      const cached =
+        typeof details?.cached_tokens === "number" ? details.cached_tokens : 0;
+      if (typeof usage.prompt_tokens === "number") {
+        acc.inputTokens = Math.max(0, usage.prompt_tokens - cached);
+        acc.cachedTokens = cached;
+      }
       acc.outputTokens = usage.completion_tokens ?? acc.outputTokens;
     }
   }
@@ -105,6 +139,33 @@ function absorbUsage(
 function isMetered(model: ModelConfig, usage: UsageAccumulator): boolean {
   if (model.billing === "request") return true;
   return usage.inputTokens > 0 || usage.outputTokens > 0;
+}
+
+/**
+ * 深度剥离请求体里的缓存提示:Anthropic 的 cache_control 标记(messages /
+ * system / tools 任意层级)与 OpenAI 的 prompt_cache_key 路由键。
+ * 用于「缓存省钱」被管理员关闭的模型 —— 上游不再产生缓存读写,平台也就
+ * 不会反贴 cache 写入费(Anthropic 写入价为输入价 1.25 倍)。
+ */
+function stripCacheHints(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(stripCacheHints);
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+      if (
+        key === "cache_control" ||
+        key === "prompt_cache_key" ||
+        key === "promptCacheKey"
+      ) {
+        continue;
+      }
+      out[key] = stripCacheHints(child);
+    }
+    return out;
+  }
+  return value;
 }
 
 function buildUpstreamRequest(
@@ -150,6 +211,14 @@ async function finalizeUsage(options: {
   reservedCredits: number;
   outcome: SettlementOutcome;
   audit: AuditContext;
+  usageRate: number;
+  /** 排障元数据:上游状态码 / 总耗时 / 首字耗时 / 错误摘要。 */
+  meta?: {
+    status?: number;
+    latencyMs?: number;
+    ttftMs?: number;
+    error?: string;
+  };
 }): Promise<void> {
   const { userId, model, endpoint, usage, reservedCredits, outcome, audit } =
     options;
@@ -158,8 +227,17 @@ async function finalizeUsage(options: {
     outputTokens: usage.outputTokens,
     cachedTokens: usage.cachedTokens,
   };
-  const cost = computeCost(model, tokenUsage);
-  const totalTokens = usage.inputTokens + usage.outputTokens;
+  // Apply the effective usage-rate multiplier on top of the listed price.
+  const rate =
+    Number.isFinite(options.usageRate) && options.usageRate > 0
+      ? options.usageRate
+      : 1;
+  const cost = computeCost(model, tokenUsage) * rate;
+  // totalTokens = ALL tokens processed, including cache read/creation. This is
+  // the volume users see in tools like Claude Code; billing is unaffected
+  // because computeCost prices input/output/cache components separately.
+  const totalTokens =
+    usage.inputTokens + usage.outputTokens + usage.cachedTokens;
   await settleReservation(
     userId,
     reservedCredits,
@@ -170,10 +248,15 @@ async function finalizeUsage(options: {
       inputTokens: usage.inputTokens,
       outputTokens: usage.outputTokens,
       totalTokens,
+      cachedTokens: usage.cachedTokens,
       cost,
       keyId: audit.keyId,
       keyPrefix: audit.keyPrefix,
       ip: audit.ip,
+      status: options.meta?.status,
+      latencyMs: options.meta?.latencyMs,
+      ttftMs: options.meta?.ttftMs,
+      error: options.meta?.error,
     },
     outcome,
   );
@@ -194,22 +277,34 @@ export async function proxyAndMeter(options: {
   stream: boolean;
   incomingHeaders: Headers;
   reservedCredits: number;
+  usageRate?: number;
 }): Promise<Response> {
   const { endpoint, userId, model, stream, incomingHeaders, reservedCredits } =
     options;
+  const usageRate =
+    typeof options.usageRate === "number" &&
+    Number.isFinite(options.usageRate) &&
+    options.usageRate > 0
+      ? options.usageRate
+      : 1;
   const audit: AuditContext = {
     keyId: options.keyId,
     keyPrefix: options.keyPrefix,
     ip: options.ip,
   };
   const { baseUrl, apiKey } = await getUpstreamConfig();
+  const startedAt = Date.now();
 
   if (!baseUrl || !apiKey) {
     // Never sent upstream → refund the entire hold.
     await settleReservation(
       userId,
       reservedCredits,
-      zeroUsageEntry(model, endpoint, audit),
+      zeroUsageEntry(model, endpoint, audit, {
+        status: 503,
+        latencyMs: 0,
+        error: "upstream_not_configured",
+      }),
       "failed",
     );
     return Response.json(
@@ -218,8 +313,13 @@ export async function proxyAndMeter(options: {
     );
   }
 
+  // 缓存省钱关闭的模型:剥离缓存标记,上游按全量输入处理(计费侧同步按
+  // 输入价计缓存 token,见 pricing.computeCost)。
+  const body: Record<string, unknown> =
+    model.cacheEnabled === false
+      ? (stripCacheHints(options.body) as Record<string, unknown>)
+      : { ...options.body };
   // For OpenAI streaming, ensure usage is included in the final chunk.
-  const body: Record<string, unknown> = { ...options.body };
   if (endpoint === "openai" && stream) {
     const existing =
       (body.stream_options as Record<string, unknown> | undefined) ?? {};
@@ -243,7 +343,11 @@ export async function proxyAndMeter(options: {
     await settleReservation(
       userId,
       reservedCredits,
-      zeroUsageEntry(model, endpoint, audit),
+      zeroUsageEntry(model, endpoint, audit, {
+        status: 502,
+        latencyMs: Date.now() - startedAt,
+        error: `transport: ${error instanceof Error ? error.message : String(error)}`.slice(0, 300),
+      }),
       "failed",
     );
     return Response.json(
@@ -255,6 +359,7 @@ export async function proxyAndMeter(options: {
   // Non-streaming, OR any error/bodyless response: read once, reconcile, return.
   if (!stream || !upstreamResponse.body || !upstreamResponse.ok) {
     const text = await upstreamResponse.text();
+    const latencyMs = Date.now() - startedAt;
 
     if (upstreamResponse.ok) {
       const usage = emptyUsage();
@@ -274,13 +379,20 @@ export async function proxyAndMeter(options: {
         reservedCredits,
         outcome,
         audit,
+        usageRate,
+        meta: { status: upstreamResponse.status, latencyMs },
       });
     } else {
-      // Upstream returned an error status → refund the entire hold.
+      // Upstream returned an error status → refund the entire hold, and keep
+      // the upstream error message in the audit trail for admin debugging.
       await settleReservation(
         userId,
         reservedCredits,
-        zeroUsageEntry(model, endpoint, audit),
+        zeroUsageEntry(model, endpoint, audit, {
+          status: upstreamResponse.status,
+          latencyMs,
+          error: extractUpstreamError(text),
+        }),
         "failed",
       );
     }
@@ -304,6 +416,8 @@ export async function proxyAndMeter(options: {
   const decoder = new TextDecoder();
   let scanBuffer = "";
   const upstreamBody = upstreamResponse.body;
+  // 首字耗时(TTFT):第一个数据块到达的时间点。
+  let firstChunkAt: number | null = null;
 
   // Settle exactly once. On a cancel/error mid-stream we charge the real usage
   // scanned so far if any; otherwise we refund (a stream aborted before any
@@ -329,6 +443,13 @@ export async function proxyAndMeter(options: {
       reservedCredits,
       outcome,
       audit,
+      usageRate,
+      meta: {
+        status: upstreamResponse.status,
+        latencyMs: Date.now() - startedAt,
+        ttftMs: firstChunkAt !== null ? firstChunkAt - startedAt : undefined,
+        error: reason === "aborted" ? "stream_aborted" : undefined,
+      },
     }).catch(() => {});
   }
 
@@ -356,6 +477,7 @@ export async function proxyAndMeter(options: {
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
+          if (firstChunkAt === null) firstChunkAt = Date.now();
           controller.enqueue(value);
           scan(value);
         }

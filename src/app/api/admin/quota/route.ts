@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAdminUser } from "@/lib/auth";
 import { getQuota, setUserQuotaLimit } from "@/lib/quota-store";
+import { notify } from "@/lib/notification-store";
 import { readJsonBody, BODY_LIMITS } from "@/lib/request-body";
 
 export const runtime = "nodejs";
@@ -34,6 +35,13 @@ export async function POST(request: Request) {
   try {
     await setUserQuotaLimit(body.userId, body.limitCredits);
     const quota = await getQuota(body.userId);
+    // 站内通知:额度调整对用户透明可见。
+    await notify(body.userId, {
+      type: "quota",
+      title: "免费额度已调整",
+      body: `管理员已将你的免费额度上限调整为 ${body.limitCredits} credits,当前剩余 ${Math.round(quota.remainingCredits)}。`,
+      href: "/account",
+    });
     return NextResponse.json({ ok: true, quota });
   } catch (error) {
     console.error("[admin/quota] POST failed", error);

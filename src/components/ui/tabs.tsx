@@ -55,7 +55,7 @@ function TabsList({ className, ...props }: React.ComponentProps<"div">) {
     <div
       role="tablist"
       className={cn(
-        "inline-flex flex-wrap items-center gap-1 rounded-lg border border-border bg-neutral-50 p-1",
+        "inline-flex flex-wrap items-center gap-1 rounded-lg border border-border bg-secondary p-1",
         className,
       )}
       {...props}
@@ -83,8 +83,8 @@ function TabsTrigger({
       className={cn(
         "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
         isActive
-          ? "bg-white text-neutral-900 shadow-sm"
-          : "text-muted-foreground hover:text-neutral-900",
+          ? "bg-card text-foreground shadow-sm"
+          : "text-muted-foreground hover:text-foreground",
         className,
       )}
     >

@@ -4,23 +4,23 @@ import { homepageTopics } from "@/data/homepage";
 
 export function HomeTopics() {
   return (
-    <section id="topics" className="border-b border-neutral-100 bg-white">
+    <section id="topics" className="border-b border-border bg-card">
       <div className="mx-auto w-full max-w-6xl px-6 py-16 sm:py-20">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-sm font-medium tracking-[0.16em] text-neutral-400 uppercase">
+            <p className="text-sm font-medium tracking-[0.16em] text-muted-foreground uppercase">
               Topics
             </p>
-            <h2 className="mt-2 text-2xl font-semibold tracking-tight text-neutral-950 sm:text-3xl">
+            <h2 className="mt-2 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
               从这些话题开始
             </h2>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-neutral-500 sm:text-base">
+            <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground sm:text-base">
               不知道发什么也没关系。先从模型、Agent、提示词、作品或问答切入。
             </p>
           </div>
           <Link
             href="#feed"
-            className="inline-flex items-center gap-1 text-sm font-medium text-neutral-700 hover:text-neutral-950"
+            className="inline-flex items-center gap-1 text-sm font-medium text-foreground hover:text-foreground"
           >
             查看全部动态
             <ArrowUpRight className="size-4" />
@@ -34,20 +34,20 @@ export function HomeTopics() {
               <Link
                 key={topic.id}
                 href={topic.href}
-                className="group rounded-2xl border border-neutral-200 bg-white p-5 transition hover:border-neutral-300 hover:bg-neutral-50"
+                className="group rounded-2xl border border-border bg-card p-5 transition hover:border-border hover:bg-secondary"
               >
                 <div className="flex items-start justify-between gap-3">
-                  <div className="flex size-10 items-center justify-center rounded-xl border border-neutral-200 bg-neutral-50 text-neutral-700 transition group-hover:border-neutral-300">
+                  <div className="flex size-10 items-center justify-center rounded-xl border border-border bg-secondary text-foreground transition group-hover:border-border">
                     <TopicIcon className="size-5" />
                   </div>
-                  <span className="rounded-full bg-neutral-100 px-2.5 py-1 text-xs font-medium text-neutral-500">
+                  <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
                     {topic.tag}
                   </span>
                 </div>
-                <h3 className="mt-4 text-lg font-semibold text-neutral-950">
+                <h3 className="mt-4 text-lg font-semibold text-foreground">
                   {topic.title}
                 </h3>
-                <p className="mt-2 text-sm leading-6 text-neutral-500">
+                <p className="mt-2 text-sm leading-6 text-muted-foreground">
                   {topic.description}
                 </p>
               </Link>

@@ -118,6 +118,26 @@ async function probeModel(
 }
 
 /**
+ * Probe a single model on demand (admin "⚡ 测速" per-row action) and persist
+ * the result so the public plaza reflects it immediately.
+ */
+export async function checkSingleModel(modelId: string): Promise<ModelHealth> {
+  const { baseUrl, apiKey } = await getUpstreamConfig();
+  if (!baseUrl || !apiKey) {
+    return {
+      status: "unknown",
+      latencyMs: null,
+      throughputTps: null,
+      checkedAt: Date.now(),
+    };
+  }
+  const health = await probeModel(baseUrl, apiKey, modelId);
+  const redis = getRedis();
+  await redis.set(HEALTH_KEY(modelId), health, { ex: HEALTH_TTL_SECONDS });
+  return health;
+}
+
+/**
  * Probe every enabled model and persist results. Returns a summary.
  * Runs probes with limited concurrency to avoid hammering the upstream.
  */

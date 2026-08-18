@@ -59,11 +59,11 @@ export function CreateWorkForm({ onCreated }: CreateWorkFormProps) {
   return (
     <form
       onSubmit={handleSubmit}
-      className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-5 sm:p-6"
+      className="space-y-4 rounded-2xl border border-border bg-card p-5 sm:p-6"
     >
       <div>
-        <h3 className="text-base font-semibold text-neutral-950">发布作品</h3>
-        <p className="mt-1 text-sm text-neutral-500">
+        <h3 className="text-base font-semibold text-foreground">发布作品</h3>
+        <p className="mt-1 text-sm text-muted-foreground">
           记录你的图像、Agent、提示词或工作流成果。
         </p>
       </div>

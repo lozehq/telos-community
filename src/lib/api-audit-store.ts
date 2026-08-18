@@ -1,4 +1,5 @@
 import { getRedis } from "@/lib/redis";
+import { recordAssociation } from "@/lib/assoc-store";
 
 /**
  * Full audit trail for the API relay: every completed request is logged with
@@ -28,6 +29,16 @@ const keyCount = (keyId: string) => `api:audit:key:${keyId}:count`;
 const keyTokens = (keyId: string) => `api:audit:key:${keyId}:tokens`;
 const keyCost = (keyId: string) => `api:audit:key:${keyId}:cost`;
 const keyMeta = (keyId: string) => `api:audit:key:${keyId}:meta`;
+// Reverse map: which IPs have used a given key (for "this key is shared with
+// how many distinct IPs" admin visibility).
+const keyIps = (keyId: string) => `api:audit:key:${keyId}:ips`;
+// Per (key, ip) pair counters so each IP's usage on a key can be shown.
+const keyIpCount = (keyId: string, ip: string) =>
+  `api:audit:key:${keyId}:ip:${ip}:count`;
+const keyIpCost = (keyId: string, ip: string) =>
+  `api:audit:key:${keyId}:ip:${ip}:cost`;
+const keyIpMeta = (keyId: string, ip: string) =>
+  `api:audit:key:${keyId}:ip:${ip}:meta`;
 
 const ipCount = (ip: string) => `api:audit:ip:${ip}:count`;
 const ipTokens = (ip: string) => `api:audit:ip:${ip}:tokens`;
@@ -51,26 +62,46 @@ export type ApiCallAudit = {
   inputTokens: number;
   outputTokens: number;
   totalTokens: number;
+  /** Cache read/creation tokens (already included in totalTokens). */
+  cachedTokens?: number;
   cost: number;
+  /** 上游 HTTP 状态码(排障用;早期记录缺省)。 */
+  status?: number;
+  /** 总耗时 ms。 */
+  latencyMs?: number;
+  /** 流式首字耗时 ms。 */
+  ttftMs?: number;
+  /** 上游错误摘要(失败时)。 */
+  error?: string;
 };
 
 /**
- * Extract the real client IP from proxy headers. Behind nginx/Cloudflare the
- * left-most `x-forwarded-for` entry is the origin client; fall back through the
- * common alternatives. Returns "unknown" when nothing usable is present.
+ * Extract the real client IP from proxy headers.
+ *
+ * Trust order (most- to least-trustworthy for our self-hosted nginx):
+ * 1. `x-real-ip` — nginx sets this from `$remote_addr` (the actual TCP peer),
+ *    overwriting any client-supplied value, so it cannot be spoofed through our
+ *    reverse proxy. This is the authoritative source behind our own nginx.
+ * 2. `cf-connecting-ip` — set by Cloudflare when fronted by CF.
+ * 3. `x-forwarded-for` left-most — only trusted because nginx appends the real
+ *    peer via `$proxy_add_x_forwarded_for`; a client can still prepend a forged
+ *    entry, so this is a fallback, not the primary source.
+ *
+ * Returns "unknown" when nothing usable is present.
  */
 export function extractClientIp(headers: Headers): string {
+  const realIp = headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
+
+  const cfIp = headers.get("cf-connecting-ip")?.trim();
+  if (cfIp) return cfIp;
+
   const forwardedFor = headers.get("x-forwarded-for");
   if (forwardedFor) {
     const first = forwardedFor.split(",")[0]?.trim();
     if (first) return first;
   }
-  return (
-    headers.get("cf-connecting-ip") ||
-    headers.get("x-real-ip") ||
-    headers.get("true-client-ip") ||
-    "unknown"
-  );
+  return headers.get("true-client-ip")?.trim() || "unknown";
 }
 
 /**
@@ -99,6 +130,17 @@ export async function recordApiCall(call: ApiCallAudit): Promise<void> {
         lastAt: call.ts,
         lastIp: ip,
       });
+
+      // Reverse map key -> IPs (and per-(key,ip) counters) so the admin can see
+      // exactly which distinct IPs are using a shared key and how much each
+      // consumed. This powers "this key is being used by N IPs" + per-IP rows.
+      await redis.sadd(keyIps(call.keyId), ip);
+      await redis.incrbyfloat(keyIpCount(call.keyId, ip), 1);
+      if (cost > 0) await redis.incrbyfloat(keyIpCost(call.keyId, ip), cost);
+      await redis.set(keyIpMeta(call.keyId, ip), {
+        lastAt: call.ts,
+        lastModel: call.model,
+      });
     }
 
     await redis.sadd(IDX_IPS, ip);
@@ -116,6 +158,12 @@ export async function recordApiCall(call: ApiCallAudit): Promise<void> {
       await redis.incrbyfloat(modelCount(call.model), 1);
       if (tokens > 0) await redis.incrbyfloat(modelTokens(call.model), tokens);
       if (cost > 0) await redis.incrbyfloat(modelCost(call.model), cost);
+    }
+
+    // Risk-control association: link the account to this caller IP so the
+    // admin console can spot multi-account rings sharing one IP.
+    if (call.userId) {
+      await recordAssociation(call.userId, ip);
     }
   } catch (error) {
     console.warn("[api-audit] recordApiCall failed", error);
@@ -242,4 +290,72 @@ export async function getRecentApiCalls(limit = 200): Promise<ApiCallAudit[]> {
     Math.max(0, limit - 1),
   );
   return Array.isArray(entries) ? entries : [];
+}
+
+/**
+ * Every (userId, ip) pair known from the per-key IP indexes. Used to backfill
+ * the account-association store with historical data.
+ */
+export async function getKeyIpAssociations(): Promise<
+  { userId: string; ip: string }[]
+> {
+  const redis = getRedis();
+  const keyIds = await redis.smembers(IDX_KEYS);
+  const pairs: { userId: string; ip: string }[] = [];
+  for (const keyId of keyIds) {
+    const [ips, meta] = await Promise.all([
+      redis.smembers(keyIps(keyId)),
+      redis.get<{ userId?: string }>(keyMeta(keyId)),
+    ]);
+    const userId = meta?.userId ?? "";
+    if (!userId) continue;
+    for (const ip of ips) {
+      pairs.push({ userId, ip });
+    }
+  }
+  return pairs;
+}
+
+export type KeyIpRow = {
+  ip: string;
+  count: number;
+  cost: number;
+  lastAt: number | null;
+  lastModel: string;
+};
+
+/**
+ * Per-IP breakdown for a single API key: which distinct IPs have used it, how
+ * many calls each made, and how much each cost. Sorted by call count desc.
+ * Powers the "this shared key is being used by N IPs" admin view.
+ */
+export async function getKeyIpBreakdown(keyId: string): Promise<KeyIpRow[]> {
+  const redis = getRedis();
+  const ips = await redis.smembers(keyIps(keyId));
+  const rows = await Promise.all(
+    ips.map(async (ip): Promise<KeyIpRow> => {
+      const [count, cost, meta] = await Promise.all([
+        redis.get<number>(keyIpCount(keyId, ip)),
+        redis.get<number>(keyIpCost(keyId, ip)),
+        redis.get<{ lastAt?: number; lastModel?: string }>(
+          keyIpMeta(keyId, ip),
+        ),
+      ]);
+      return {
+        ip,
+        count: toNumber(count),
+        cost: toNumber(cost),
+        lastAt: typeof meta?.lastAt === "number" ? meta.lastAt : null,
+        lastModel: meta?.lastModel ?? "",
+      };
+    }),
+  );
+  return rows.sort((a, b) => b.count - a.count);
+}
+
+/** Distinct IP count for a key (cheap, for list badges). */
+export async function getKeyIpCount(keyId: string): Promise<number> {
+  const redis = getRedis();
+  const ips = await redis.smembers(keyIps(keyId));
+  return ips.length;
 }

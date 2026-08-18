@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { getDeviceFingerprint, getDeviceFlags } from "@/lib/device-fp";
 
 type LoginApiResponse = {
   error?: string;
@@ -26,9 +27,20 @@ export function LoginForm() {
     setIsSubmitting(true);
 
     try {
+      // Device fingerprint rides along as a header so the server can link
+      // accounts sharing one device (anti multi-accounting; VPN-proof).
+      // Environment flags expose scripted/automation logins.
+      const deviceFp = await getDeviceFingerprint();
+      const deviceFlags = getDeviceFlags();
       const response = await fetch("/api/auth/login", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(deviceFp ? { "x-device-fp": deviceFp } : {}),
+          ...(deviceFlags.length > 0
+            ? { "x-device-flags": deviceFlags.join(",") }
+            : {}),
+        },
         credentials: "same-origin",
         body: JSON.stringify({
           email: email.trim(),
@@ -115,11 +127,11 @@ export function LoginForm() {
         {isSubmitting ? "登录中…" : "登录"}
       </Button>
 
-      <p className="text-center text-sm text-neutral-500">
+      <p className="text-center text-sm text-muted-foreground">
         还没有账号？{" "}
         <Link
           href="/register"
-          className="font-medium text-neutral-900 underline"
+          className="font-medium text-foreground underline"
         >
           成为创始成员
         </Link>

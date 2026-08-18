@@ -14,6 +14,11 @@ import {
   getClientIpFromHeaders,
   recordRateLimitHit,
 } from "@/lib/rate-limit";
+import {
+  recordAssociation,
+  recordDeviceAssociation,
+  recordDeviceFlags,
+} from "@/lib/assoc-store";
 import { readJsonBody, BODY_LIMITS } from "@/lib/request-body";
 
 // Per-account failed-attempt budget: resists distributed credential stuffing
@@ -102,6 +107,37 @@ export async function POST(request: Request) {
     const passwordMatches = await compare(password, existingUser.passwordHash);
     if (!passwordMatches) {
       return rejectInvalidCredentials();
+    }
+
+    // Banned accounts (封号) are rejected even with valid credentials, with
+    // the ban reason spelled out.
+    if (existingUser.banned) {
+      const reason = existingUser.banReason?.trim();
+      return NextResponse.json(
+        {
+          error: `你已被封禁${reason ? `：${reason}` : "（检测到注册/关联多个账号滥用平台资源）"}。如有疑问请联系管理员`,
+        },
+        { status: 403 },
+      );
+    }
+
+    // Risk-control association: link this account to the login IP + device
+    // fingerprint so the admin console can spot multi-account rings even when
+    // the abuser rotates IPs over VPN.
+    void recordAssociation(
+      existingUser.id,
+      getClientIpFromHeaders(request.headers),
+    );
+    const deviceFp = request.headers.get("x-device-fp") ?? "";
+    if (deviceFp) {
+      void recordDeviceAssociation(existingUser.id, deviceFp);
+      const deviceFlags = (request.headers.get("x-device-flags") ?? "")
+        .split(",")
+        .map((flag) => flag.trim().toLowerCase())
+        .filter(Boolean);
+      if (deviceFlags.length > 0) {
+        void recordDeviceFlags(deviceFp, deviceFlags);
+      }
     }
 
     const founderRank = existingUser.isEarlyMember

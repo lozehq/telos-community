@@ -44,7 +44,7 @@ function DialogContent({
       >
         {children}
         {showClose && (
-          <DialogPrimitive.Close className="absolute right-4 top-4 rounded-md p-1 text-muted-foreground transition-colors hover:bg-neutral-100 hover:text-neutral-900 focus:outline-none">
+          <DialogPrimitive.Close className="absolute right-4 top-4 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none">
             <XIcon className="size-4" />
             <span className="sr-only">关闭</span>
           </DialogPrimitive.Close>

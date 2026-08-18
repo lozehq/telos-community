@@ -80,7 +80,16 @@ export async function getModelConfig(
   modelId: string,
 ): Promise<ModelConfig | null> {
   const models = await getModelConfigs();
-  return models.find((model) => model.id === modelId) ?? null;
+  const direct = models.find((model) => model.id === modelId);
+  if (direct) return direct;
+  // 别名解析:客户端输入的非标模型名(如 claude-3-5-sonnet-latest)映射到
+  // 后台配置的真实模型,避免 404。
+  const normalized = modelId.trim().toLowerCase();
+  return (
+    models.find((model) =>
+      model.aliases?.some((alias) => alias.trim().toLowerCase() === normalized),
+    ) ?? null
+  );
 }
 
 export async function getEnabledModelConfigs(): Promise<ModelConfig[]> {
@@ -127,7 +136,10 @@ export type UpstreamSyncResult = {
  */
 export async function syncModelsFromUpstream(options?: {
   prune?: boolean;
+  /** false = 只计算 Diff 不落库(同步预览抽屉用)。 */
+  save?: boolean;
 }): Promise<UpstreamSyncResult> {
+  const save = options?.save ?? true;
   const prune = options?.prune ?? true;
   const { baseUrl, apiKey } = await getUpstreamConfig();
   if (!baseUrl) {
@@ -160,7 +172,7 @@ export async function syncModelsFromUpstream(options?: {
     .filter((model) => !mergedIds.has(model.id))
     .map((model) => model.id);
 
-  if (added.length > 0 || removed.length > 0) {
+  if (save && (added.length > 0 || removed.length > 0)) {
     await setModelConfigs(merged);
   }
 

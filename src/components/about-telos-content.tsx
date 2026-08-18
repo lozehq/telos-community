@@ -50,13 +50,13 @@ const CLOSING = [
 
 function Paragraph({ children }: { children: React.ReactNode }) {
   return (
-    <p className="mb-6 text-[1.1rem] leading-[2] text-neutral-900">{children}</p>
+    <p className="mb-6 text-[1.1rem] leading-[2] text-foreground">{children}</p>
   );
 }
 
 export function AboutTelosContent() {
   return (
-    <article className="about-page bg-white text-neutral-950">
+    <article className="about-page bg-card text-foreground">
       <section className="px-6 pb-12 pt-16 text-center sm:pt-20">
         <div className="mx-auto max-w-[820px]">
           <Image
@@ -67,10 +67,10 @@ export function AboutTelosContent() {
             priority
             className="mx-auto mb-10 block size-[160px] rounded-[20px] object-cover shadow-[0_24px_70px_rgba(0,0,0,0.18)] sm:size-[200px]"
           />
-          <p className="mb-4 text-sm tracking-[0.18em] text-neutral-500 uppercase">
+          <p className="mb-4 text-sm tracking-[0.18em] text-muted-foreground uppercase">
             关于我们
           </p>
-          <h1 className="text-[clamp(2rem,5vw,3.4rem)] font-extrabold leading-[1.15] tracking-tight text-neutral-950">
+          <h1 className="text-[clamp(2rem,5vw,3.4rem)] font-extrabold leading-[1.15] tracking-tight text-foreground">
             一切智能，以人为终点
           </h1>
         </div>
@@ -78,7 +78,7 @@ export function AboutTelosContent() {
 
       <section className="px-6 pb-20">
         <div className="mx-auto max-w-[820px]">
-          <p className="mb-8 text-[1.5rem] font-semibold leading-[1.7] text-neutral-950">
+          <p className="mb-8 text-[1.5rem] font-semibold leading-[1.7] text-foreground">
             {LEAD}
           </p>
 
@@ -103,7 +103,7 @@ export function AboutTelosContent() {
             </Paragraph>
           ))}
 
-          <blockquote className="my-10 border-l-[5px] border-[#6d4aff] pl-4 text-[1.55rem] font-extrabold leading-[1.5] text-neutral-950">
+          <blockquote className="my-10 border-l-[5px] border-[#6d4aff] pl-4 text-[1.55rem] font-extrabold leading-[1.5] text-foreground">
             {QUOTE_1}
           </blockquote>
 
@@ -111,7 +111,7 @@ export function AboutTelosContent() {
             <Paragraph key={paragraph}>{paragraph}</Paragraph>
           ))}
 
-          <blockquote className="my-10 border-l-[5px] border-[#6d4aff] pl-4 text-[1.55rem] font-extrabold leading-[1.5] text-neutral-950">
+          <blockquote className="my-10 border-l-[5px] border-[#6d4aff] pl-4 text-[1.55rem] font-extrabold leading-[1.5] text-foreground">
             {QUOTE_2}
           </blockquote>
 
@@ -137,7 +137,7 @@ export function AboutTelosContent() {
             之上的人——开发者、创作者、研究者、思考者，以及所有还相信“技术应当服务于人、而非人服务于技术”的普通人。
           </Paragraph>
 
-          <p className="mt-10 mb-6 text-[1.3rem] font-bold text-neutral-800">
+          <p className="mt-10 mb-6 text-[1.3rem] font-bold text-foreground">
             在这里，我们一起做三件事：
           </p>
 
@@ -145,7 +145,7 @@ export function AboutTelosContent() {
             {CARDS.map((card) => (
               <div
                 key={card.number}
-                className="rounded-2xl border border-neutral-200 bg-neutral-50 p-7"
+                className="rounded-2xl border border-border bg-secondary p-7"
               >
                 <div className="font-mono text-sm font-bold text-[#6d4aff]">
                   {card.number}
@@ -153,7 +153,7 @@ export function AboutTelosContent() {
                 <div className="mt-2 mb-2 text-2xl font-extrabold">
                   {card.title}
                 </div>
-                <p className="m-0 text-[1.02rem] leading-[1.8] text-neutral-700">
+                <p className="m-0 text-[1.02rem] leading-[1.8] text-foreground">
                   {card.description}
                 </p>
               </div>
@@ -164,21 +164,21 @@ export function AboutTelosContent() {
             {CLOSING.map((line) => (
               <p
                 key={line}
-                className="my-2 text-[1.5rem] font-extrabold leading-[1.6] text-neutral-950"
+                className="my-2 text-[1.5rem] font-extrabold leading-[1.6] text-foreground"
               >
                 {line}
               </p>
             ))}
           </div>
 
-          <p className="pb-8 pt-6 text-center text-[1.15rem] text-neutral-500">
+          <p className="pb-8 pt-6 text-center text-[1.15rem] text-muted-foreground">
             这里是 Telos。欢迎来到智能的原点。
           </p>
 
           <div className="flex justify-center gap-3 pb-8">
             <Link
               href="/"
-              className="inline-flex h-11 items-center justify-center rounded-md border border-neutral-200 bg-white px-5 text-sm font-medium text-neutral-900 transition hover:bg-neutral-50"
+              className="inline-flex h-11 items-center justify-center rounded-md border border-border bg-card px-5 text-sm font-medium text-foreground transition hover:bg-secondary"
             >
               返回首页
             </Link>

@@ -13,7 +13,18 @@ import {
   toPublicUserProfile,
 } from "@/lib/user-store";
 import { enforceRateLimit, getClientIpFromHeaders } from "@/lib/rate-limit";
+import { verifyEmailCode } from "@/lib/email-code-store";
+import {
+  AUTOMATION_FLAG_SET,
+  getDeviceAccountCount,
+  recordAssociation,
+  recordDeviceAssociation,
+  recordDeviceFlags,
+} from "@/lib/assoc-store";
 import { readJsonBody, BODY_LIMITS } from "@/lib/request-body";
+
+/** Max accounts one device fingerprint may register — stops VPN rotation. */
+const DEVICE_REGISTER_LIMIT = 3;
 
 export async function POST(request: Request) {
   try {
@@ -50,13 +61,52 @@ export async function POST(request: Request) {
       );
     }
 
-    const { displayName, email, password } = parsedBody.data;
+    // Device-fingerprint velocity gate: IP rate limits alone are trivially
+    // bypassed with a VPN, but one physical device may only register a few
+    // accounts. Fail open when no fingerprint is provided (old clients).
+    const deviceFp = request.headers.get("x-device-fp") ?? "";
+    const deviceFlags = (request.headers.get("x-device-flags") ?? "")
+      .split(",")
+      .map((flag) => flag.trim().toLowerCase())
+      .filter(Boolean);
+
+    // Automation gate: scripted environments (Selenium/Puppeteer/Phantom) are
+    // registration farms by definition — reject before any further work.
+    if (deviceFlags.some((flag) => AUTOMATION_FLAG_SET.has(flag))) {
+      return NextResponse.json(
+        {
+          error:
+            "你已被封控：检测到自动化工具环境(Selenium/Puppeteer 等),注册被拒绝。如有疑问请联系管理员",
+        },
+        { status: 429 },
+      );
+    }
+
+    if (deviceFp) {
+      const deviceAccounts = await getDeviceAccountCount(deviceFp);
+      if (deviceAccounts >= DEVICE_REGISTER_LIMIT) {
+        return NextResponse.json(
+          {
+            error: `你已被封控：检测到该设备已注册 ${deviceAccounts} 个账号，超出允许范围，注册已被限制。如有疑问请联系管理员`,
+          },
+          { status: 429 },
+        );
+      }
+    }
+
+    const { displayName, email, password, code } = parsedBody.data;
     const existingUser = await findUserByEmail(email);
     if (existingUser) {
       return NextResponse.json(
         { error: "该邮箱已注册，请直接登录" },
         { status: 409 },
       );
+    }
+
+    // 邮箱验证码校验(单用,验证通过即销毁;5 次错误自动失效)。
+    const codeResult = await verifyEmailCode(email, code);
+    if (!codeResult.ok) {
+      return NextResponse.json({ error: codeResult.error }, { status: 400 });
     }
 
     const passwordHash = await hash(password, 10);
@@ -66,7 +116,22 @@ export async function POST(request: Request) {
       email,
       passwordHash,
       isEarlyMember,
+      // 注册流程已强制邮箱验证码,新账号直接标记已绑定。
+      emailVerified: true,
     });
+    // Risk-control association: the registration IP is the strongest signal
+    // for registration-farming rings (刷注册), so always link it. The device
+    // fingerprint links accounts even when they rotate IPs over VPN.
+    void recordAssociation(
+      createdUser.id,
+      getClientIpFromHeaders(request.headers),
+    );
+    if (deviceFp) {
+      void recordDeviceAssociation(createdUser.id, deviceFp);
+      if (deviceFlags.length > 0) {
+        void recordDeviceFlags(deviceFp, deviceFlags);
+      }
+    }
     const founderRank = isEarlyMember
       ? await getFounderRankByUserId(createdUser.id)
       : null;

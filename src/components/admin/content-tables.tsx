@@ -23,7 +23,7 @@ import {
 const PAGE_SIZE = 15;
 
 function formatTime(iso: string): string {
-  return new Date(iso).toLocaleString("zh-CN", { hour12: false });
+  return new Date(iso).toLocaleString("zh-CN", { hour12: false, timeZone: "Asia/Shanghai" });
 }
 
 export function ContentTables({
@@ -134,7 +134,7 @@ function PostsTable({ posts }: { posts: CommunityPostRecord[] }) {
           ) : (
             rows.map((post) => (
               <TableRow key={post.id}>
-                <TableCell className="max-w-xs truncate font-medium text-neutral-900">
+                <TableCell className="max-w-xs truncate font-medium text-foreground">
                   {post.title}
                 </TableCell>
                 <TableCell>
@@ -203,7 +203,7 @@ function WorksTable({ works }: { works: CommunityWorkRecord[] }) {
           ) : (
             rows.map((work) => (
               <TableRow key={work.id}>
-                <TableCell className="max-w-xs truncate font-medium text-neutral-900">
+                <TableCell className="max-w-xs truncate font-medium text-foreground">
                   {work.title}
                 </TableCell>
                 <TableCell>

@@ -538,7 +538,7 @@ export function WorldMap({
               <span className="relative flex flex-col items-center">
                 <span
                   className={cn(
-                    "relative size-8 rounded-full bg-white shadow-[0_2px_10px_rgba(15,23,42,0.12)] ring-2 ring-white transition duration-200 sm:size-9",
+                    "relative size-8 rounded-full bg-card shadow-[0_2px_10px_rgba(15,23,42,0.12)] ring-2 ring-white transition duration-200 sm:size-9",
                     isActive && "scale-125 ring-sky-200",
                   )}
                 >
@@ -547,16 +547,16 @@ export function WorldMap({
 
                 <span
                   className={cn(
-                    "pointer-events-none absolute top-[calc(100%+8px)] z-20 max-w-[9.5rem] rounded-md border border-neutral-200 bg-white/95 px-2 py-1 text-left shadow-md backdrop-blur transition",
+                    "pointer-events-none absolute top-[calc(100%+8px)] z-20 max-w-[9.5rem] rounded-md border border-border bg-card/95 px-2 py-1 text-left shadow-md backdrop-blur transition",
                     isActive
                       ? "translate-y-0 opacity-100"
                       : "pointer-events-none translate-y-1 opacity-0",
                   )}
                 >
-                  <span className="block truncate text-[11px] font-semibold text-neutral-900">
+                  <span className="block truncate text-[11px] font-semibold text-foreground">
                     {logo.name}
                   </span>
-                  <span className="mt-0.5 block truncate text-[10px] text-neutral-500">
+                  <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">
                     {logo.country}
                     {logo.city ? ` · ${logo.city}` : ""}
                   </span>

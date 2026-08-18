@@ -1,6 +1,12 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { hash } from "bcryptjs";
 import { readJsonFile, writeJsonFile } from "@/lib/json-store";
 import { getRedis, isRedisConfigured } from "@/lib/redis";
+import {
+  getAccountPlanAssignment,
+  getMemberPlanDef,
+  type MemberPlan,
+} from "@/lib/member-plan-store";
 
 export type UserRole = "member" | "admin";
 
@@ -11,6 +17,15 @@ export type CommunityUserRecord = {
   passwordHash: string;
   isEarlyMember: boolean;
   role: UserRole;
+  /** Account ban (封号): blocks login, session resolution, and API keys. */
+  banned?: boolean;
+  bannedAt?: string;
+  banReason?: string;
+  /**
+   * 邮箱已验证(真实收过验证码)。2026-08 起注册强制验证码,此前注册的
+   * 老账号为 undefined/false,需在站内横幅完成绑定后才能用完整功能。
+   */
+  emailVerified?: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -187,6 +202,8 @@ export async function createUser(input: {
   passwordHash: string;
   isEarlyMember: boolean;
   role?: UserRole;
+  /** 注册时已通过邮箱验证码校验的传 true。 */
+  emailVerified?: boolean;
 }): Promise<CommunityUserRecord> {
   const database = await readUsersDatabase();
   const normalizedEmail = normalizeEmail(input.email);
@@ -205,6 +222,7 @@ export async function createUser(input: {
     passwordHash: input.passwordHash,
     isEarlyMember: input.isEarlyMember,
     role: resolveUserRole(normalizedEmail, input.role),
+    emailVerified: input.emailVerified === true,
     createdAt: currentTimestamp,
     updatedAt: currentTimestamp,
   };
@@ -222,6 +240,12 @@ export type PublicUserProfile = {
   role: UserRole;
   isAdmin: boolean;
   founderRank: number | null;
+  /** 邮箱是否已通过验证码绑定(老账号为 false,前端据此弹绑定横幅)。 */
+  emailVerified: boolean;
+  memberPlan?: MemberPlan;
+  /** 会员有效期剩余天数:null = 永久或未分配;0 = 已过期 */
+  memberPlanDaysRemaining?: number | null;
+  memberPlanExpired?: boolean;
   createdAt: string;
 };
 
@@ -240,6 +264,10 @@ export type AdminUserListItem = {
   isEarlyMember: boolean;
   role: UserRole;
   founderRank: number | null;
+  /** Account ban state (封号), for admin tables. */
+  banned: boolean;
+  /** Why the account was banned (empty when not banned). */
+  banReason: string;
   createdAt: string;
 };
 
@@ -256,7 +284,44 @@ export function toPublicUserProfile(
     role,
     isAdmin: role === "admin",
     founderRank: user.isEarlyMember ? founderRank : null,
+    emailVerified: Boolean(user.emailVerified),
     createdAt: user.createdAt,
+  };
+}
+
+/** 邮箱验证码校验通过后调用:把账号标记为已绑定邮箱。 */
+export async function markEmailVerified(
+  userId: string,
+): Promise<CommunityUserRecord | null> {
+  const database = await readUsersDatabase();
+  const userIndex = database.users.findIndex((user) => user.id === userId);
+  if (userIndex < 0) {
+    return null;
+  }
+  const updatedUser: CommunityUserRecord = {
+    ...database.users[userIndex],
+    emailVerified: true,
+    updatedAt: new Date().toISOString(),
+  };
+  database.users[userIndex] = updatedUser;
+  await writeUsersDatabase(database);
+  return updatedUser;
+}
+
+/**
+ * Attach the account's current membership plan to a public profile. Used by
+ * session resolution so the frontend can render the member badge without an
+ * extra round-trip.
+ */
+export async function attachMemberPlanToProfile(
+  profile: PublicUserProfile,
+): Promise<PublicUserProfile> {
+  const assignment = await getAccountPlanAssignment(profile.id);
+  return {
+    ...profile,
+    memberPlan: getMemberPlanDef(assignment.planId),
+    memberPlanDaysRemaining: assignment.daysRemaining,
+    memberPlanExpired: assignment.expired,
   };
 }
 
@@ -315,6 +380,8 @@ export async function listUsersForAdmin(): Promise<AdminUserListItem[]> {
         founderRank: user.isEarlyMember
           ? (rankByUserId.get(user.id) ?? null)
           : null,
+        banned: Boolean(user.banned),
+        banReason: user.banReason ?? "",
         createdAt: user.createdAt,
       };
     });
@@ -387,4 +454,66 @@ export async function setUserRole(
   database.users[userIndex] = updatedUser;
   await writeUsersDatabase(database);
   return updatedUser;
+}
+
+/**
+ * Ban or unban an account (封号/解封). A banned user cannot log in, their
+ * existing sessions stop resolving (getCurrentUser returns null), and their
+ * API keys are rejected by the relay gate. Admins can never be banned.
+ */
+export async function setUserBanned(
+  userId: string,
+  banned: boolean,
+  reason?: string,
+): Promise<CommunityUserRecord | null> {
+  const database = await readUsersDatabase();
+  const userIndex = database.users.findIndex((user) => user.id === userId);
+  if (userIndex < 0) {
+    return null;
+  }
+  const existingUser = database.users[userIndex];
+  if (banned && resolveUserRole(existingUser.email, existingUser.role) === "admin") {
+    // Guard rail: banning an admin would lock out operations.
+    return null;
+  }
+  const updatedUser: CommunityUserRecord = {
+    ...existingUser,
+    banned,
+    bannedAt: banned ? new Date().toISOString() : undefined,
+    banReason: banned ? (reason?.trim() ?? "") : undefined,
+    updatedAt: new Date().toISOString(),
+  };
+  database.users[userIndex] = updatedUser;
+  await writeUsersDatabase(database);
+  return updatedUser;
+}
+
+/** Cheap ban check for the relay hot path. Unknown users are not banned. */
+export async function isUserBannedById(userId: string): Promise<boolean> {
+  const user = await findUserById(userId);
+  return Boolean(user?.banned);
+}
+
+/**
+ * Admin-initiated password reset (账号中心): generates a random 10-char
+ * password, stores its bcrypt hash, and returns the plaintext ONCE so the
+ * admin can hand it to the user. Returns null for unknown users.
+ */
+export async function adminResetPassword(
+  userId: string,
+): Promise<string | null> {
+  const database = await readUsersDatabase();
+  const userIndex = database.users.findIndex((user) => user.id === userId);
+  if (userIndex < 0) {
+    return null;
+  }
+  const newPassword = randomBytes(9).toString("base64url").slice(0, 10);
+  const updatedUser: CommunityUserRecord = {
+    ...database.users[userIndex],
+    passwordHash: await hash(newPassword, 10),
+    updatedAt: new Date().toISOString(),
+  };
+  database.users[userIndex] = updatedUser;
+  await writeUsersDatabase(database);
+  return newPassword;
 }

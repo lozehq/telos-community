@@ -107,7 +107,7 @@ export function AuthShell({
           <ul className="mt-8 space-y-3">
             {bullets.map((bullet) => (
               <li key={bullet} className="flex items-start gap-3 text-sm text-white/85">
-                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-white/80" />
+                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-card/80" />
                 {bullet}
               </li>
             ))}
@@ -133,7 +133,7 @@ export function AuthShell({
       </aside>
 
       {/* Right — form */}
-      <main className="relative flex items-center justify-center bg-white px-6 py-12 sm:px-10">
+      <main className="relative flex items-center justify-center bg-card px-6 py-12 sm:px-10">
         {/* faint grid so the plain side still has texture */}
         <div
           className="pointer-events-none absolute inset-0 opacity-[0.5]"
@@ -156,16 +156,16 @@ export function AuthShell({
             className="mb-8 inline-flex items-center gap-2 lg:hidden"
           >
             <TelosLogo size={28} className="rounded-md" />
-            <span className="font-mono text-lg font-bold text-neutral-900">
+            <span className="font-mono text-lg font-bold text-foreground">
               Telos
             </span>
           </Link>
 
           <div className="mb-7">
-            <h2 className="text-2xl font-semibold tracking-tight text-neutral-950">
+            <h2 className="text-2xl font-semibold tracking-tight text-foreground">
               {formTitle}
             </h2>
-            <p className="mt-1.5 text-sm text-neutral-500">{formSubtitle}</p>
+            <p className="mt-1.5 text-sm text-muted-foreground">{formSubtitle}</p>
           </div>
 
           {children}

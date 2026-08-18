@@ -62,11 +62,11 @@ export function CreatePostForm({ onCreated }: CreatePostFormProps) {
   return (
     <form
       onSubmit={handleSubmit}
-      className="space-y-4 rounded-2xl border border-neutral-200 bg-neutral-50/70 p-5 sm:p-6"
+      className="space-y-4 rounded-2xl border border-border bg-secondary/70 p-5 sm:p-6"
     >
       <div>
-        <h3 className="text-base font-semibold text-neutral-950">发布动态</h3>
-        <p className="mt-1 text-sm text-neutral-500">
+        <h3 className="text-base font-semibold text-foreground">发布动态</h3>
+        <p className="mt-1 text-sm text-muted-foreground">
           分享讨论、教程、提问或作品心得。
         </p>
       </div>

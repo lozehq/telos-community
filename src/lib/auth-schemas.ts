@@ -11,6 +11,11 @@ export const registerFormSchema = z.object({
     .string()
     .min(6, "密码至少 6 位")
     .max(72, "密码过长"),
+  // 邮箱验证码:6 位数字,由 /api/auth/send-code 发送,10 分钟有效。
+  code: z
+    .string("请输入邮箱验证码")
+    .trim()
+    .regex(/^\d{6}$/, "请输入 6 位邮箱验证码"),
 });
 
 export const loginFormSchema = z.object({

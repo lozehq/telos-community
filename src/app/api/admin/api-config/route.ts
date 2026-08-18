@@ -11,7 +11,12 @@ import {
   syncModelsFromUpstream,
 } from "@/lib/api-config-store";
 import { readJsonBody, BODY_LIMITS } from "@/lib/request-body";
-import type { ModelConfig } from "@/data/api-models";
+import {
+  applyPricePreset,
+  getPricePreset,
+  type ModelConfig,
+  type PricePresetId,
+} from "@/data/api-models";
 
 export const runtime = "nodejs";
 
@@ -59,9 +64,29 @@ export async function POST(request: Request) {
     upstream?: { baseUrl?: string; apiKey?: string };
     models?: ModelConfig[];
     defaultQuota?: number;
+    applyPreset?: { presetId?: string; modelIds?: string[] };
   };
 
   try {
+    // Apply a price preset to a chosen subset of models (decoupled pricing).
+    if (body.applyPreset) {
+      const presetId = body.applyPreset.presetId ?? "";
+      const preset = getPricePreset(presetId);
+      if (!preset) {
+        return NextResponse.json({ error: "未知档位" }, { status: 400 });
+      }
+      const modelIds = Array.isArray(body.applyPreset.modelIds)
+        ? body.applyPreset.modelIds.filter((id) => typeof id === "string")
+        : [];
+      if (modelIds.length === 0) {
+        return NextResponse.json({ error: "请选择要应用的模型" }, { status: 400 });
+      }
+      const current = await getModelConfigs();
+      const updated = applyPricePreset(current, preset.id as PricePresetId, modelIds);
+      await setModelConfigs(updated);
+      return NextResponse.json({ ok: true, models: updated, preset: preset.id });
+    }
+
     if (body.upstream) {
       await setUpstreamConfig({
         baseUrl: body.upstream.baseUrl ?? "",
@@ -81,15 +106,23 @@ export async function POST(request: Request) {
   }
 }
 
-export async function PUT() {
+/**
+ * PUT ?dryRun=1 -> 只计算与上游的 Diff(新增/失效)不落库,供同步预览抽屉。
+ * PUT           -> 实际同步(对齐上游 /v1/models)。
+ */
+export async function PUT(request: Request) {
   const admin = await requireAdminUser();
   if (!admin) {
     return NextResponse.json({ error: "无权限" }, { status: 403 });
   }
 
+  const dryRun = new URL(request.url).searchParams.get("dryRun") === "1";
+
   try {
-    const { added, removed, total, models } = await syncModelsFromUpstream();
-    return NextResponse.json({ ok: true, added, removed, total, models });
+    const { added, removed, total, models } = await syncModelsFromUpstream({
+      save: !dryRun,
+    });
+    return NextResponse.json({ ok: true, dryRun, added, removed, total, models });
   } catch (error) {
     console.error("[admin/api-config] PUT (sync) failed", error);
     const message =
