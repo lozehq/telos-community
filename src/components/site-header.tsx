@@ -56,47 +56,49 @@ import { TelosLogo } from "@/components/telos-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import type { PublicUserProfile } from "@/lib/user-store";
 
+// 产品导航下拉:内容全部占位为「敬请期待」,保留 3 大卡片 + 5 小项的位置、
+// 图标与 href 锚点 —— 以后开发时直接替换对应项的 title/description/href 即可。
 export const labLinks: NavItemType[] = [
   {
-    title: "模型广场",
+    title: "敬请期待",
     href: "#models",
-    description: "发现并对比主流大模型与开源能力",
+    description: "敬请期待",
     icon: GlobeIcon,
   },
   {
-    title: "应用部署",
+    title: "敬请期待",
     href: "#deploy",
-    description: "一键部署推理服务，弹性扩缩容",
+    description: "敬请期待",
     icon: LayersIcon,
   },
   {
-    title: "团队协作",
+    title: "敬请期待",
     href: "#collaboration",
-    description: "项目、提示词与评测结果共享协作",
+    description: "敬请期待",
     icon: UserPlusIcon,
   },
   {
-    title: "数据分析",
+    title: "敬请期待",
     href: "#analytics",
     icon: BarChart,
   },
   {
-    title: "插件集成",
+    title: "敬请期待",
     href: "#integrations",
     icon: PlugIcon,
   },
   {
-    title: "作品商城",
+    title: "敬请期待",
     href: "#marketplace",
     icon: DollarSign,
   },
   {
-    title: "安全合规",
+    title: "敬请期待",
     href: "#security",
     icon: Shield,
   },
   {
-    title: "开放 API",
+    title: "敬请期待",
     href: "#api",
     icon: CodeIcon,
   },
