@@ -506,8 +506,10 @@ export async function settleReservation(
     // the overflow into the plan windows.
     // 无限额度体验卡生效中:不动任何额度池 —— 预扣全退、套餐不计,
     // 但用量/成本统计照常记录(经营大盘需要看到活动的真实消耗)。
+    // 管理员调用同样不扣任何池(无限制使用,见 api-auth)。
     const unlimitedActive =
-      finalCharge > 0 && (await isUnlimitedActive(userId));
+      finalCharge > 0 &&
+      ((await isUnlimitedActive(userId)) || (await isAdminUserById(userId)));
 
     let freeShare = 0;
     if (finalCharge > 0 && !unlimitedActive) {

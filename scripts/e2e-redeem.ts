@@ -188,6 +188,29 @@ async function suiteUnit(): Promise<void> {
       after.ok ? "被放行了" : `实际 ${after.status}`);
   }
 
+  // --- E+. 管理员无任何限制(额度耗尽也放行且零预扣) ---
+  {
+    const adminUser = await createUser({
+      email: `e2e-admin-gate-${stamp}@telos.local`,
+      displayName: "E2E管理员闸门",
+      passwordHash: await hash(TEST_PASSWORD, 10),
+      isEarlyMember: false,
+      role: "admin",
+      emailVerified: true,
+    });
+    createdUserIds.push(adminUser.id);
+    const { plaintextKey: adminKey, record: adminKeyRecord } = await createApiKey(adminUser.id, "admin-gate");
+    createdKeyIds.push(adminKeyRecord.keyId);
+    createdKeyHashes.push(hashApiKey(adminKey));
+    await setUserQuotaLimit(adminUser.id, 0);
+    await recordAccountPlanUsage(adminUser.id, 5); // 打满免费套餐窗口
+    const adminHeaders = new Headers({ authorization: `Bearer ${adminKey}` });
+    const body = { max_tokens: 128000, messages: [{ role: "user", content: "hi" }] };
+    const adminRes = await authenticateApiRequest(adminHeaders, "claude-opus-4-8", body);
+    check("E4 管理员额度耗尽仍放行(零预扣)", adminRes.ok && adminRes.reservedCredits === 0,
+      adminRes.ok ? `预扣 ${adminRes.reservedCredits}` : `实际 ${adminRes.status}`);
+  }
+
   // --- F. redeemCode:限次 / 限量 / 停用 ---
   {
     const actor = {

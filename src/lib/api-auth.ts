@@ -71,22 +71,9 @@ export async function authenticateApiRequest(
     return { ok: false, status: 401, message: "API 密钥无效或已吊销" };
   }
 
-  // IP access control: reject banned IPs (globally, or for this specific key)
-  // before any rate-limit or credit work. Lets an admin cut off abuse of a
-  // shared key by blocking the offending IPs.
-  const clientIp = extractClientIp(headers);
-  if (await isIpBanned(clientIp, lookup.keyId)) {
-    return {
-      ok: false,
-      status: 403,
-      message:
-        "你已被封控：该 IP 因多账号关联滥用被限制访问。如有疑问请联系管理员",
-    };
-  }
-
+  // 账号查询前置:管理员豁免 IP 封禁/频率限制/额度限制,需要先知道角色。
   // Account ban (封号): every key owned by a banned account is dead, even if
-  // the key itself was never revoked. One user fetch also serves the admin
-  // exemption below, so the hot path stays at one user-DB read.
+  // the key itself was never revoked. 封号是唯一的总开关,管理员也不豁免。
   const keyOwner = await findUserById(lookup.userId);
   if (keyOwner?.banned) {
     // Tell the caller exactly why — a vague "banned" message just generates
@@ -99,12 +86,22 @@ export async function authenticateApiRequest(
     };
   }
 
-  // Admins operate and test the relay, so their keys are exempt from the
-  // per-user rate limit. Everyone else is throttled BEFORE holding any credits,
-  // so a rejected request never reserves quota.
+  // 管理员(运营/测试)在中继上无任何限制:豁免 IP 封禁、频率限制与额度扣费。
   const callerIsAdmin = keyOwner
     ? keyOwner.role === "admin" || isAdminEmail(keyOwner.email)
     : false;
+
+  // IP access control: reject banned IPs (globally, or for this specific key).
+  // 管理员豁免:运营本机可能被关联风控误伤,且管理员本来就能在后台自助解封。
+  const clientIp = extractClientIp(headers);
+  if (!callerIsAdmin && (await isIpBanned(clientIp, lookup.keyId))) {
+    return {
+      ok: false,
+      status: 403,
+      message:
+        "你已被封控：该 IP 因多账号关联滥用被限制访问。如有疑问请联系管理员",
+    };
+  }
 
   // 邮箱绑定门禁:邮箱验证码上线前的老账号,其存量密钥在补绑邮箱前一律
   // 拒绝转发 —— 一次性邮箱注册的羊毛号到这一步被清退。管理员豁免。
@@ -155,10 +152,10 @@ export async function authenticateApiRequest(
   });
   const estimatedCost = estimateMaxCost(model, body) * usageRate;
 
-  // 无限额度体验卡:生效期间直接放行,不做额度检查与预扣,结算时也不扣
-  // 任何额度池(见 quota-store.settleReservation)。频率限制、IP/账号封禁
-  // 等风控在前面已完成,不受体验卡影响。
-  if (await isUnlimitedActive(lookup.userId)) {
+  // 管理员调用无任何额度限制:直接放行、零预扣,结算也不扣任何额度池
+  // (用量与成本照常记录,经营大盘仍能看到管理员消耗)。普通用户的无限
+  // 额度体验卡同此路径。频率限制与封禁检查已在上方完成。
+  if (callerIsAdmin || (await isUnlimitedActive(lookup.userId))) {
     return {
       ok: true,
       userId: lookup.userId,
