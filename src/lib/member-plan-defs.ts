@@ -36,9 +36,11 @@ export const MEMBER_PLANS: readonly MemberPlan[] = [
     labelZh: "免费版",
     badgeText: "Free",
     badgeClass: "bg-secondary text-secondary-foreground border border-border",
-    month: 5,
-    description: "Coding Plan 入门,每月 5 额度",
-    perks: ["每月 5 额度", "社区访问"],
+    // 免费档不提供任何 API 额度(2026-08-20 起):窗口存在但为 0,
+    // 任何调用都被拦截。注意:不能删掉这个键 —— 无窗口在该系统里等于无限。
+    month: 0,
+    description: "社区访问,API 额度需兑换码或升级套餐",
+    perks: ["社区访问"],
   },
   {
     id: "charity",
