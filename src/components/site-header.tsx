@@ -6,9 +6,9 @@ import { useState } from "react";
 import {
   CodeIcon,
   GlobeIcon,
+  MessagesSquare,
   LayersIcon,
   UserPlusIcon,
-  Users,
   Star,
   FileText,
   Shield,
@@ -106,10 +106,10 @@ export const labLinks: NavItemType[] = [
 
 export const companyLinks: NavItemType[] = [
   {
-    title: "关于我们",
-    href: "/about",
-    description: "了解 Telos 的愿景与团队",
-    icon: Users,
+    title: "活跃论坛",
+    href: "/#topics",
+    description: "可以发帖子互相交流的地方",
+    icon: MessagesSquare,
   },
   {
     title: "用户故事",
