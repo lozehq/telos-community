@@ -202,13 +202,21 @@ async function suiteUnit(): Promise<void> {
     const { plaintextKey: adminKey, record: adminKeyRecord } = await createApiKey(adminUser.id, "admin-gate");
     createdKeyIds.push(adminKeyRecord.keyId);
     createdKeyHashes.push(hashApiKey(adminKey));
-    await setUserQuotaLimit(adminUser.id, 0);
-    await recordAccountPlanUsage(adminUser.id, 5); // 打满免费套餐窗口
     const adminHeaders = new Headers({ authorization: `Bearer ${adminKey}` });
     const body = { max_tokens: 128000, messages: [{ role: "user", content: "hi" }] };
-    const adminRes = await authenticateApiRequest(adminHeaders, "claude-opus-4-8", body);
-    check("E4 管理员额度耗尽仍放行(零预扣)", adminRes.ok && adminRes.reservedCredits === 0,
-      adminRes.ok ? `预扣 ${adminRes.reservedCredits}` : `实际 ${adminRes.status}`);
+
+    // 管理员首次使用自动补足 1000 credits(既有设计),调用正常预扣。
+    const admitted = await authenticateApiRequest(adminHeaders, "claude-opus-4-8", body);
+    check("E4 管理员正常计费(有预扣)", admitted.ok && admitted.reservedCredits > 0,
+      admitted.ok ? `预扣 ${admitted.reservedCredits}` : `实际 ${admitted.status}`);
+
+    // 耗尽免费池(补足的 1000)+ 免费套餐月窗口(5)后,同样 402。
+    await reserveCredits(adminUser.id, 1000);
+    await recordAccountPlanUsage(adminUser.id, 5);
+    const blocked = await authenticateApiRequest(adminHeaders, "claude-opus-4-8", body);
+    check("E5 管理员额度耗尽 -> 402(计费与普通用户一致)",
+      !blocked.ok && blocked.status === 402,
+      blocked.ok ? "被放行了" : `实际 ${blocked.status}`);
   }
 
   // --- F. redeemCode:限次 / 限量 / 停用 ---

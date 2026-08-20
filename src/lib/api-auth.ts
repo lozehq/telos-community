@@ -152,10 +152,11 @@ export async function authenticateApiRequest(
   });
   const estimatedCost = estimateMaxCost(model, body) * usageRate;
 
-  // 管理员调用无任何额度限制:直接放行、零预扣,结算也不扣任何额度池
-  // (用量与成本照常记录,经营大盘仍能看到管理员消耗)。普通用户的无限
-  // 额度体验卡同此路径。频率限制与封禁检查已在上方完成。
-  if (callerIsAdmin || (await isUnlimitedActive(lookup.userId))) {
+  // 无限额度体验卡:生效期间直接放行,不做额度检查与预扣,结算时也不扣
+  // 任何额度池(见 quota-store.settleReservation)。频率限制、IP/账号封禁
+  // 等风控在前面已完成,不受体验卡影响。
+  // 注意:管理员不豁免额度 —— 管理员调用正常消耗额度(仅豁免速度类限制)。
+  if (await isUnlimitedActive(lookup.userId)) {
     return {
       ok: true,
       userId: lookup.userId,
