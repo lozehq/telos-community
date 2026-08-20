@@ -12,6 +12,9 @@ import { Agent } from "undici";
  * - 两者都不设:返回 undefined,用系统默认 CA(公网证书场景)。
  *
  * dispatcher 进程级单例(连接池复用,SSE 长连接友好)。
+ *
+ * 注意:undici 依赖锁定在 6.x —— 必须与服务端 Node 22 内置 undici 主版本
+ * 一致(dispatcher 协议跨大版本不兼容,否则报 invalid onRequestStart)。
  */
 
 let cachedDispatcher: Agent | null | undefined;
