@@ -1,5 +1,6 @@
 import { getRedis } from "@/lib/redis";
 import { getModelConfigs, getUpstreamConfig } from "@/lib/api-config-store";
+import { withUpstreamDispatcher } from "@/lib/upstream-dispatcher";
 
 /**
  * Real model health via a tiny probe against the upstream OpenAI-compatible
@@ -58,20 +59,23 @@ async function probeModel(
   const startedAt = Date.now();
 
   try {
-    const response = await fetch(`${baseUrl}/v1/chat/completions`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: modelId,
-        max_tokens: 1,
-        messages: [{ role: "user", content: "ping" }],
-        stream: false,
+    const response = await fetch(
+      `${baseUrl}/v1/chat/completions`,
+      withUpstreamDispatcher({
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model: modelId,
+          max_tokens: 1,
+          messages: [{ role: "user", content: "ping" }],
+          stream: false,
+        }),
+        signal: controller.signal,
       }),
-      signal: controller.signal,
-    });
+    );
 
     const latencyMs = Date.now() - startedAt;
 

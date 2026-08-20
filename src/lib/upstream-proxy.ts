@@ -1,5 +1,6 @@
 import type { ModelConfig } from "@/data/api-models";
 import { getUpstreamConfig } from "@/lib/api-config-store";
+import { withUpstreamDispatcher } from "@/lib/upstream-dispatcher";
 import { computeCost, type TokenUsage } from "@/lib/pricing";
 import {
   settleReservation,
@@ -336,7 +337,8 @@ export async function proxyAndMeter(options: {
 
   let upstreamResponse: Response;
   try {
-    upstreamResponse = await fetch(url, init);
+    // 自签网关证书场景下注入自定义 CA dispatcher(见 upstream-dispatcher.ts)。
+    upstreamResponse = await fetch(url, withUpstreamDispatcher(init));
   } catch (error) {
     console.error("[proxy] upstream fetch failed", error);
     // Transport failure → refund the entire hold.
