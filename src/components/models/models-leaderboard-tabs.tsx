@@ -7,10 +7,11 @@ import { cn } from "@/lib/utils";
 
 /**
  * 模型广场左栏排行榜:本站消耗(真实调用数据)与全球智能(第三方基准)双榜切换。
- * 默认展示本站消耗 —— 这是平台自己的数据,对潜在用户最有说服力。
+ * 默认展示全球智能(第三方基准);本站消耗由用户主动点击切换查看。
  */
 export function ModelsLeaderboardTabs() {
-  const [tab, setTab] = useState<"usage" | "intel">("usage");
+  // 默认展示全球智能(第三方权威基准);本站消耗由用户主动点击切换查看。
+  const [tab, setTab] = useState<"usage" | "intel">("intel");
 
   return (
     <section>
