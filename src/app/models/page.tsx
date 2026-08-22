@@ -3,7 +3,7 @@ import Link from "next/link";
 import SiteHeader from "@/components/site-header";
 import { FooterTapedDesign } from "@/components/ui/footer-taped-design";
 import { SupportedModelsGrid } from "@/components/models/supported-models-grid";
-import { IntelligenceLeaderboard } from "@/components/models/intelligence-leaderboard";
+import { ModelsLeaderboardTabs } from "@/components/models/models-leaderboard-tabs";
 import { getCurrentUser } from "@/lib/auth";
 import { getModelCards, withPricingBreakdown } from "@/lib/models-view";
 
@@ -48,17 +48,7 @@ export default async function ModelsPage() {
         </div>
 
         <div className="mt-12 grid gap-10 lg:grid-cols-[5fr_7fr]">
-          <section>
-            <div className="mb-4 flex items-baseline justify-between gap-3">
-              <h2 className="text-xl font-semibold tracking-tight text-foreground">
-                全球智能排行榜 · Top 20
-              </h2>
-              <p className="hidden text-xs text-muted-foreground xl:block">
-                第三方实时基准，每小时更新
-              </p>
-            </div>
-            <IntelligenceLeaderboard />
-          </section>
+          <ModelsLeaderboardTabs />
 
           <section>
             <div className="mb-4 flex items-baseline justify-between gap-3">

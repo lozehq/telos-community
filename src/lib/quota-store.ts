@@ -895,6 +895,57 @@ export async function getCostBreakdownByModel(
     .sort((a, b) => b.cost - a.cost);
 }
 
+export type ModelTokenRankEntry = {
+  modelId: string;
+  /** 本期 token 总量。 */
+  tokens: number;
+  /** 上一等长窗口的 token 总量(趋势对比基线)。 */
+  prevTokens: number;
+  /** 趋势百分比(本期 vs 上期);null = 上期无消耗(新上榜)。 */
+  trendPct: number | null;
+};
+
+/**
+ * 模型 token 消耗排行榜(模型广场「本站消耗」):统计每个模型最近 days 天
+ * (本期)与再往前 days 天(上期)的 token 总量,按本期降序,仅纳入本期
+ * 有消耗的模型。数据来自结算时写入的 usage:daily:<day>:mtok:<modelId> 桶
+ * (保留 40 天,7/30 天窗口都安全)。
+ */
+export async function getModelTokenLeaderboard(
+  modelIds: string[],
+  days = 7,
+): Promise<ModelTokenRankEntry[]> {
+  const redis = getRedis();
+  const now = new Date();
+  const currentDays = recentDayKeys(days, now);
+  const previousDays = recentDayKeys(
+    days,
+    new Date(now.getTime() - days * 86400_000),
+  );
+  const entries = await Promise.all(
+    modelIds.map(async (modelId) => {
+      let tokens = 0;
+      let prevTokens = 0;
+      for (const day of currentDays) {
+        tokens += toFiniteNumber(
+          await redis.get<number>(DAILY_MODEL_TOKENS_KEY(day, modelId)),
+        );
+      }
+      for (const day of previousDays) {
+        prevTokens += toFiniteNumber(
+          await redis.get<number>(DAILY_MODEL_TOKENS_KEY(day, modelId)),
+        );
+      }
+      const trendPct =
+        prevTokens > 0 ? ((tokens - prevTokens) / prevTokens) * 100 : null;
+      return { modelId, tokens, prevTokens, trendPct };
+    }),
+  );
+  return entries
+    .filter((entry) => entry.tokens > 0)
+    .sort((a, b) => b.tokens - a.tokens);
+}
+
 /**
  * Cost totals grouped by user across the last `days` days, sorted descending.
  * Caller maps user ids to display names/emails.
