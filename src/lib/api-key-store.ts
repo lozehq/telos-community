@@ -17,6 +17,13 @@ const hashLookupKey = (hash: string) => `apikey:${hash}`;
 const metaKey = (keyId: string) => `keymeta:${keyId}`;
 const userKeysKey = (userId: string) => `user:keys:${userId}`;
 
+/**
+ * 每密钥的模型访问规则。缺省（undefined）= 不限制，全部模型可用。
+ * - mode "allow"：仅 models 内的模型可用；
+ * - mode "deny": models 内的模型不可用，其余可用。
+ */
+export type ModelAccess = { mode: "allow" | "deny"; models: string[] };
+
 export type ApiKeyRecord = {
   keyId: string;
   userId: string;
@@ -25,12 +32,16 @@ export type ApiKeyRecord = {
   createdAt: string;
   lastUsedAt: string | null;
   revoked: boolean;
+  /** 模型访问限制；缺省 = 全部可用。 */
+  modelAccess?: ModelAccess;
 };
 
 export type ApiKeyLookup = {
   keyId: string;
   userId: string;
   keyPrefix: string;
+  /** 该密钥的模型访问限制（转发时用于校验）。 */
+  modelAccess?: ModelAccess;
 };
 
 export function hashApiKey(rawKey: string): string {
@@ -47,12 +58,14 @@ function generateRawKey(): string {
 export async function createApiKey(
   userId: string,
   name: string,
+  modelAccess?: ModelAccess | null,
 ): Promise<{ record: ApiKeyRecord; plaintextKey: string }> {
   const redis = getRedis();
   const rawKey = generateRawKey();
   const hash = hashApiKey(rawKey);
   const keyId = randomUUID();
   const prefix = rawKey.slice(0, KEY_PREFIX.length + 4);
+  const normalizedAccess = normalizeModelAccess(modelAccess);
 
   const record: ApiKeyRecord = {
     keyId,
@@ -62,6 +75,7 @@ export async function createApiKey(
     createdAt: new Date().toISOString(),
     lastUsedAt: null,
     revoked: false,
+    ...(normalizedAccess ? { modelAccess: normalizedAccess } : {}),
   };
 
   await redis.set(
@@ -119,6 +133,7 @@ export async function resolveApiKey(
     keyId: lookup.keyId,
     userId: lookup.userId,
     keyPrefix: record.prefix ?? lookup.keyPrefix ?? "",
+    modelAccess: record.modelAccess,
   };
 }
 
@@ -142,4 +157,54 @@ export async function revokeApiKey(
   await redis.srem(userKeysKey(userId), keyId);
   await redis.del(`keyhash:${keyId}`);
   return true;
+}
+
+/** 归一化并校验模型访问规则；非法或空 models 返回 null（= 不限制）。 */
+export function normalizeModelAccess(raw: unknown): ModelAccess | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as { mode?: unknown; models?: unknown };
+  if (!Array.isArray(obj.models)) return null;
+  const models = [
+    ...new Set(
+      obj.models.filter(
+        (m): m is string => typeof m === "string" && m.length > 0,
+      ),
+    ),
+  ];
+  if (models.length === 0) return null;
+  return { mode: obj.mode === "deny" ? "deny" : "allow", models };
+}
+
+/**
+ * 设置某密钥的模型访问限制（仅限本人的密钥）。传 null 清除限制（恢复全部可用）。
+ */
+export async function setApiKeyModelAccess(
+  userId: string,
+  keyId: string,
+  modelAccess: ModelAccess | null,
+): Promise<boolean> {
+  const redis = getRedis();
+  const record = await redis.get<ApiKeyRecord>(metaKey(keyId));
+  if (!record || record.userId !== userId || record.revoked) return false;
+  const normalized = normalizeModelAccess(modelAccess);
+  const next: ApiKeyRecord = { ...record };
+  if (normalized) {
+    next.modelAccess = normalized;
+  } else {
+    delete next.modelAccess;
+  }
+  await redis.set(metaKey(keyId), next);
+  return true;
+}
+
+/** 判断某密钥是否可用某模型（canonical id）。缺省规则 = 全部可用。 */
+export function isModelAllowedByKey(
+  access: ModelAccess | undefined | null,
+  modelId: string,
+): boolean {
+  if (!access || !Array.isArray(access.models) || access.models.length === 0) {
+    return true;
+  }
+  const inList = access.models.includes(modelId);
+  return access.mode === "deny" ? !inList : inList;
 }

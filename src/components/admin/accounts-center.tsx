@@ -21,6 +21,7 @@ import type {
 } from "@/lib/admin";
 import { MEMBER_PLANS } from "@/lib/member-plan-defs";
 import { MemberPlanBadge } from "@/components/member-plan-badge";
+import { BucketTag } from "@/components/admin/bucket-tag";
 import { formatCredits } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -196,26 +197,32 @@ function PlanForm({
   onDone: () => void;
 }) {
   const [planId, setPlanId] = useState(row.planId);
-  const [days, setDays] = useState("0");
+  // 已有生效套餐默认"保持现状":只换档位绝不动原有效期。
+  const [days, setDays] = useState(
+    row.planId !== "free" && !row.planExpired ? "keep" : "0",
+  );
   const [saving, setSaving] = useState(false);
 
   async function save() {
     setSaving(true);
     try {
+      // "keep" = 请求体不携带 durationDays,服务端保持原有效期。
       const response = await fetch("/api/admin/member-plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          userId: row.userId,
-          planId,
-          durationDays: Number(days) || null,
-        }),
+        body: JSON.stringify(
+          days === "keep"
+            ? { userId: row.userId, planId }
+            : { userId: row.userId, planId, durationDays: Number(days) || null },
+        ),
       });
       if (response.ok) {
         toast.success(
-          Number(days) > 0
-            ? `已更新套餐(有效期 ${days} 天)`
-            : "已更新套餐(永久)",
+          days === "keep"
+            ? "已更新套餐(有效期保持不变)"
+            : Number(days) > 0
+              ? `已更新套餐(有效期 ${days} 天)`
+              : "已更新套餐(永久)",
         );
         onDone();
       } else {
@@ -254,6 +261,7 @@ function PlanForm({
           className="h-8 text-xs"
           aria-label="有效期"
         >
+          <option value="keep">保持现状</option>
           <option value="0">永久</option>
           <option value="7">7 天</option>
           <option value="30">30 天</option>
@@ -420,6 +428,7 @@ export function AccountsCenter({
     | { kind: "banUser"; userId: string; name: string }
     | { kind: "unbanUser"; userId: string; name: string }
     | { kind: "resetPassword"; userId: string; name: string }
+    | { kind: "setPaid"; userId: string; name: string; paid: boolean }
     | null
   >(null);
   const [acting, setActing] = useState(false);
@@ -517,6 +526,23 @@ export function AccountsCenter({
           toast.success("密码已重置,请立即复制新密码");
         } else {
           toast.error(data.error ?? "重置失败");
+        }
+      } else if (pending.kind === "setPaid") {
+        const response = await fetch(`/api/admin/accounts/${pending.userId}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "setPaid", paid: pending.paid }),
+        });
+        const data = (await response.json()) as { error?: string };
+        if (response.ok) {
+          toast.success(
+            pending.paid
+              ? "已标记为付费账号:不限速、不限并发,调用仍按额度正常扣费"
+              : "已取消付费标记,恢复默认频率限制",
+          );
+          refresh();
+        } else {
+          toast.error(data.error ?? "操作失败");
         }
       } else {
         const response = await fetch("/api/admin/assoc", {
@@ -654,6 +680,11 @@ export function AccountsCenter({
                               管理员
                             </Badge>
                           ) : null}
+                          {row.paid ? (
+                            <Badge variant="success" className="ml-1.5">
+                              付费
+                            </Badge>
+                          ) : null}
                         </p>
                         <p className="text-[11px] text-muted-foreground">
                           {row.email}
@@ -673,6 +704,15 @@ export function AccountsCenter({
                             / {formatCredits(row.limitCredits)}
                           </span>
                         </span>
+                        {row.paidLimit > 0 ? (
+                          <p className="mt-0.5 text-[11px] tabular-nums font-medium text-emerald-600">
+                            付费 剩 {formatCredits(row.paidRemaining)}
+                            <span className="font-normal text-muted-foreground/70">
+                              {" "}
+                              / {formatCredits(row.paidLimit)}
+                            </span>
+                          </p>
+                        ) : null}
                       </TableCell>
                       <TableCell>
                         <WindowMini row={row} />
@@ -759,6 +799,9 @@ export function AccountsCenter({
               {selectedRow?.isAdmin ? (
                 <Badge variant="violet">管理员</Badge>
               ) : null}
+              {selectedRow?.paid ? (
+                <Badge variant="success">付费</Badge>
+              ) : null}
               {selectedRow?.banned ? (
                 <Badge variant="danger">已封号</Badge>
               ) : null}
@@ -791,6 +834,22 @@ export function AccountsCenter({
                       />
                       <PlanExpiry row={detail.account} />
                     </div>
+                  </div>
+                  {/* 付费额度(充值余额) */}
+                  <div className="flex items-center justify-between border-t border-border/60 px-3 py-2.5">
+                    <span className="text-xs text-muted-foreground">
+                      付费额度
+                    </span>
+                    <p className="tabular-nums text-foreground">
+                      <span className="text-base font-bold">
+                        {formatCredits(detail.account.paidRemaining)}
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {" "}
+                        / 充值 {formatCredits(detail.account.paidLimit)} · 已用{" "}
+                        {formatCredits(detail.account.paidUsed)}
+                      </span>
+                    </p>
                   </div>
                   {/* 免费额度:剩余 / 上限 + 已消耗进度 */}
                   <div className="border-t border-border/60 px-3 py-2.5">
@@ -929,6 +988,24 @@ export function AccountsCenter({
                     >
                       重置密码
                     </Button>
+                    {!selectedRow.isAdmin ? (
+                      <Button
+                        size="sm"
+                        variant={selectedRow.paid ? "outline" : "default"}
+                        className="h-8 px-2.5 text-xs"
+                        title="付费账号不限速、不限并发,调用仍按额度正常扣费"
+                        onClick={() =>
+                          setPending({
+                            kind: "setPaid",
+                            userId: selectedRow.userId,
+                            name: selectedRow.displayName,
+                            paid: !selectedRow.paid,
+                          })
+                        }
+                      >
+                        {selectedRow.paid ? "取消付费标记" : "标记付费账号"}
+                      </Button>
+                    ) : null}
                     {!selectedRow.isAdmin ? (
                       selectedRow.banned ? (
                         <Button
@@ -1147,8 +1224,11 @@ export function AccountsCenter({
                         key={`${call.ts}-${call.keyId}`}
                         className="flex items-center justify-between rounded-md border border-border/60 px-2.5 py-1.5 text-[11px]"
                       >
-                        <span className="font-mono text-foreground">
-                          {call.model}
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <BucketTag call={call} />
+                          <span className="truncate font-mono text-foreground">
+                            {call.model}
+                          </span>
                         </span>
                         <span className="tabular-nums text-muted-foreground">
                           {call.totalTokens >= 1000
@@ -1179,7 +1259,11 @@ export function AccountsCenter({
               ? `解封账号「${pending.name}」?`
               : pending?.kind === "resetPassword"
                 ? `重置「${pending.name}」的密码?`
-                : ""
+                : pending?.kind === "setPaid"
+                  ? pending.paid
+                    ? `标记「${pending.name}」为付费账号?`
+                    : `取消「${pending.name}」的付费标记?`
+                  : ""
         }
         description={
           pending?.kind === "banUser"
@@ -1188,7 +1272,11 @@ export function AccountsCenter({
               ? "该账号将恢复登录与 API 访问。"
               : pending?.kind === "resetPassword"
                 ? "旧密码立即失效,新密码只显示一次,请复制后转交用户。"
-                : undefined
+                : pending?.kind === "setPaid"
+                  ? pending.paid
+                    ? "该账号立即解除限速/并发限制(豁免频率限制、IP 封禁与邮箱门禁),调用仍按额度正常扣费;封号依然生效。"
+                    : "取消后恢复默认限制:每账号 120 次/分钟频率限制及风控门禁。"
+                  : undefined
         }
         confirmText={
           pending?.kind === "banUser"

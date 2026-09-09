@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAdminUser } from "@/lib/auth";
 import { getAccountDetail } from "@/lib/admin";
-import { adminResetPassword } from "@/lib/user-store";
+import { adminResetPassword, setUserPaid } from "@/lib/user-store";
 import { readJsonBody, BODY_LIMITS } from "@/lib/request-body";
 
 export const runtime = "nodejs";
@@ -58,6 +58,20 @@ export async function POST(request: Request, context: RouteContext) {
     } catch (error) {
       console.error("[admin/accounts/[id]] resetPassword failed", error);
       return NextResponse.json({ error: "重置失败" }, { status: 500 });
+    }
+  }
+
+  if (body.action === "setPaid") {
+    const paid = (body as { paid?: unknown }).paid === true;
+    try {
+      const updated = await setUserPaid(id, paid);
+      if (!updated) {
+        return NextResponse.json({ error: "账号不存在" }, { status: 404 });
+      }
+      return NextResponse.json({ ok: true, paid });
+    } catch (error) {
+      console.error("[admin/accounts/[id]] setPaid failed", error);
+      return NextResponse.json({ error: "操作失败" }, { status: 500 });
     }
   }
 

@@ -76,9 +76,16 @@ export async function writeJsonFile<T>(
   }
 
   const filePath = path.join(directoryPath, fileName);
+  // Write-then-rename keeps the file always-parseable: a crash mid-write would
+  // otherwise leave a truncated JSON file that readJsonFile silently replaces
+  // with its fallback (whole-file data loss). rename() atomically replaces the
+  // target on both POSIX and Windows.
+  const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
   try {
-    await fileSystem.writeFile(filePath, serialized, "utf8");
+    await fileSystem.writeFile(tempPath, serialized, "utf8");
+    await fileSystem.rename(tempPath, filePath);
   } catch (error) {
+    await fileSystem.unlink(tempPath).catch(() => {});
     console.warn(
       `[json-store] write failed for ${fileName} — using memory only`,
       error,

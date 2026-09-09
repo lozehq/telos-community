@@ -2,6 +2,7 @@ import type { ModelConfig } from "@/data/api-models";
 import { getUpstreamConfig } from "@/lib/api-config-store";
 import { withUpstreamDispatcher } from "@/lib/upstream-dispatcher";
 import { computeCost, type TokenUsage } from "@/lib/pricing";
+import { detectClientApp } from "@/lib/api-audit-store";
 import {
   settleReservation,
   type SettlementOutcome,
@@ -28,6 +29,8 @@ type AuditContext = {
   keyId: string;
   keyPrefix: string;
   ip: string;
+  /** 客户端应用名(User-Agent 识别)。 */
+  app?: string;
 };
 
 type UsageAccumulator = {
@@ -57,6 +60,7 @@ function zeroUsageEntry(
     cost: 0,
     keyId: audit.keyId,
     keyPrefix: audit.keyPrefix,
+    app: audit.app,
     ip: audit.ip,
     status: meta?.status,
     latencyMs: meta?.latencyMs,
@@ -114,6 +118,9 @@ function absorbUsage(
       acc.inputTokens = topUsage.input_tokens ?? acc.inputTokens;
       acc.outputTokens = topUsage.output_tokens ?? acc.outputTokens;
       acc.cachedTokens += topUsage.cache_read_input_tokens ?? 0;
+      // Cache WRITES are billed too — keep parity with the streaming path
+      // (message_start), which absorbs cache_creation_input_tokens.
+      acc.cachedTokens += topUsage.cache_creation_input_tokens ?? 0;
     }
   } else {
     const usage = record.usage as Record<string, number> | undefined;
@@ -210,6 +217,7 @@ async function finalizeUsage(options: {
   endpoint: ProxyEndpoint;
   usage: UsageAccumulator;
   reservedCredits: number;
+  reservedPaid?: number;
   outcome: SettlementOutcome;
   audit: AuditContext;
   usageRate: number;
@@ -223,6 +231,7 @@ async function finalizeUsage(options: {
 }): Promise<void> {
   const { userId, model, endpoint, usage, reservedCredits, outcome, audit } =
     options;
+  const reservedPaid = options.reservedPaid ?? 0;
   const tokenUsage: TokenUsage = {
     inputTokens: usage.inputTokens,
     outputTokens: usage.outputTokens,
@@ -234,6 +243,14 @@ async function finalizeUsage(options: {
       ? options.usageRate
       : 1;
   const cost = computeCost(model, tokenUsage) * rate;
+  // 结算时价格里实际包含的平台倍率(挂牌价 ÷ 基准价);它与账号/密钥倍率的
+  // 乘积就是这次调用相对官方基准价的真实总倍率。
+  const priceMultiplier =
+    model.baseInputPrice &&
+    model.baseInputPrice > 0 &&
+    typeof model.inputPrice === "number"
+      ? Number((model.inputPrice / model.baseInputPrice).toFixed(4))
+      : undefined;
   // totalTokens = ALL tokens processed, including cache read/creation. This is
   // the volume users see in tools like Claude Code; billing is unaffected
   // because computeCost prices input/output/cache components separately.
@@ -254,12 +271,16 @@ async function finalizeUsage(options: {
       keyId: audit.keyId,
       keyPrefix: audit.keyPrefix,
       ip: audit.ip,
+      app: audit.app,
+      usageRate: rate,
+      priceMultiplier,
       status: options.meta?.status,
       latencyMs: options.meta?.latencyMs,
       ttftMs: options.meta?.ttftMs,
       error: options.meta?.error,
     },
     outcome,
+    reservedPaid,
   );
 }
 
@@ -273,15 +294,19 @@ export async function proxyAndMeter(options: {
   keyId: string;
   keyPrefix: string;
   ip: string;
+  /** 客户端 User-Agent(审计识别调用方应用)。 */
+  userAgent?: string;
   model: ModelConfig;
   body: Record<string, unknown>;
   stream: boolean;
   incomingHeaders: Headers;
   reservedCredits: number;
+  reservedPaid?: number;
   usageRate?: number;
 }): Promise<Response> {
   const { endpoint, userId, model, stream, incomingHeaders, reservedCredits } =
     options;
+  const reservedPaid = options.reservedPaid ?? 0;
   const usageRate =
     typeof options.usageRate === "number" &&
     Number.isFinite(options.usageRate) &&
@@ -292,9 +317,36 @@ export async function proxyAndMeter(options: {
     keyId: options.keyId,
     keyPrefix: options.keyPrefix,
     ip: options.ip,
+    app: detectClientApp(options.userAgent),
   };
-  const { baseUrl, apiKey } = await getUpstreamConfig();
+  // Load the upstream config defensively: a throw here (e.g. a transient
+  // store error with the Upstash REST backend) would escape BEFORE any
+  // settlement, leaking the pre-authorized hold into the user's used credits.
+  const upstreamConfig = await getUpstreamConfig().catch((error) => {
+    console.error("[proxy] upstream config load failed", error);
+    return null;
+  });
   const startedAt = Date.now();
+
+  if (upstreamConfig === null) {
+    // Config unreadable → nothing was sent upstream → refund the entire hold.
+    await settleReservation(
+      userId,
+      reservedCredits,
+      zeroUsageEntry(model, endpoint, audit, {
+        status: 503,
+        latencyMs: 0,
+        error: "upstream_config_load_failed",
+      }),
+      "failed",
+      reservedPaid,
+    );
+    return Response.json(
+      { error: { message: "上游配置暂时不可用，请稍后重试" } },
+      { status: 503 },
+    );
+  }
+  const { baseUrl, apiKey } = upstreamConfig;
 
   if (!baseUrl || !apiKey) {
     // Never sent upstream → refund the entire hold.
@@ -307,6 +359,7 @@ export async function proxyAndMeter(options: {
         error: "upstream_not_configured",
       }),
       "failed",
+      reservedPaid,
     );
     return Response.json(
       { error: { message: "上游 API 未配置，请联系管理员" } },
@@ -351,6 +404,7 @@ export async function proxyAndMeter(options: {
         error: `transport: ${error instanceof Error ? error.message : String(error)}`.slice(0, 300),
       }),
       "failed",
+      reservedPaid,
     );
     return Response.json(
       { error: { message: "上游请求失败，请稍后重试" } },
@@ -379,6 +433,7 @@ export async function proxyAndMeter(options: {
         endpoint,
         usage,
         reservedCredits,
+        reservedPaid,
         outcome,
         audit,
         usageRate,
@@ -396,6 +451,7 @@ export async function proxyAndMeter(options: {
           error: extractUpstreamError(text),
         }),
         "failed",
+        reservedPaid,
       );
     }
 
@@ -443,6 +499,7 @@ export async function proxyAndMeter(options: {
       endpoint,
       usage,
       reservedCredits,
+      reservedPaid,
       outcome,
       audit,
       usageRate,

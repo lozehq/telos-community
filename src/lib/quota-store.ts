@@ -278,6 +278,141 @@ export async function removeCreditGrant(
   return removed;
 }
 
+/* ------------------------------------------------------------------------ */
+/* 付费额度桶(独立于免费池;消耗优先于免费)                                    */
+/*                                                                            */
+/* 与免费池同构:单一 paidUsed 计数器 + 额度包按到期归因 + 到期惰性清扫豁免。   */
+/* 但键、计数器完全独立,不参与免费池的到期语义 —— 故"付费优先扣"不会误伤免费   */
+/* 池里正在过期的额度包。付费包一般为永久(充值余额)。                          */
+/*                                                                            */
+/* Redis: quota:paidGrants:<userId> -> CreditGrant[];quota:paidUsed:<userId> */
+/* ------------------------------------------------------------------------ */
+
+const PAID_GRANTS_KEY = (userId: string) => `quota:paidGrants:${userId}`;
+const PAID_USED_KEY = (userId: string) => `quota:paidUsed:${userId}`;
+
+export type PaidQuotaSnapshot = {
+  /** 付费额度总额(未到期包合计)。 */
+  paidLimitCredits: number;
+  /** 付费额度已消耗。 */
+  paidUsedCredits: number;
+  /** 付费额度剩余。 */
+  paidRemainingCredits: number;
+  /** 付费额度包明细(按到期归因)。 */
+  grants: CreditGrantInfo[];
+};
+
+/** 付费桶专用到期清扫(镜像 sweepExpiredGrants,用付费键)。 */
+async function sweepExpiredPaidGrants(
+  userId: string,
+  used: number,
+): Promise<{ grants: CreditGrant[]; used: number }> {
+  const redis = getRedis();
+  const raw = await redis.get<CreditGrant[]>(PAID_GRANTS_KEY(userId));
+  const grants = Array.isArray(raw) ? raw.filter(Boolean) : [];
+  if (grants.length === 0) return { grants: [], used };
+
+  const now = Date.now();
+  const active = grants.filter((grant) => isLiveGrant(grant, now));
+  if (active.length === grants.length) {
+    return { grants, used };
+  }
+  const expired = grants.filter((grant) => !isLiveGrant(grant, now));
+  const forgiven = attributeGrants(expired, used).reduce(
+    (sum, grant) => sum + grant.consumed,
+    0,
+  );
+  if (active.length === 0) {
+    await redis.del(PAID_GRANTS_KEY(userId));
+  } else {
+    await redis.set(PAID_GRANTS_KEY(userId), active);
+  }
+  let adjustedUsed = used;
+  if (forgiven > 0) {
+    adjustedUsed = await redis.incrbyfloat(PAID_USED_KEY(userId), -forgiven);
+  }
+  return { grants: active, used: adjustedUsed };
+}
+
+/** 读取付费额度快照(含到期清扫与按包归因)。 */
+export async function getPaidQuota(userId: string): Promise<PaidQuotaSnapshot> {
+  const redis = getRedis();
+  const usedRaw = await redis.get<number>(PAID_USED_KEY(userId));
+  const usedBefore =
+    typeof usedRaw === "number" && Number.isFinite(usedRaw) ? usedRaw : 0;
+  const { grants, used } = await sweepExpiredPaidGrants(userId, usedBefore);
+  const paidLimit = grants.reduce((sum, grant) => sum + grant.amount, 0);
+  const remaining = Math.max(0, paidLimit - used);
+  return {
+    paidLimitCredits: paidLimit,
+    paidUsedCredits: used,
+    paidRemainingCredits: remaining,
+    grants: attributeGrants(grants, used),
+  };
+}
+
+/** 发放一个付费额度包(付费兑换码用)。expiresAt=null 表示永久。 */
+export async function addPaidCreditGrant(
+  userId: string,
+  grant: { id: string; amount: number; expiresAt: number | null; source: string },
+): Promise<void> {
+  if (!Number.isFinite(grant.amount) || grant.amount <= 0) return;
+  const redis = getRedis();
+  const usedRaw = await redis.get<number>(PAID_USED_KEY(userId));
+  const used =
+    typeof usedRaw === "number" && Number.isFinite(usedRaw) ? usedRaw : 0;
+  const { grants } = await sweepExpiredPaidGrants(userId, used);
+  grants.push({
+    id: grant.id,
+    amount: grant.amount,
+    expiresAt: grant.expiresAt,
+    source: grant.source,
+    createdAt: Date.now(),
+  });
+  await redis.set(PAID_GRANTS_KEY(userId), grants.slice(-MAX_ACTIVE_GRANTS));
+}
+
+/** 移除一个付费额度包(撤销付费兑换用)。语义同 removeCreditGrant。 */
+export async function removePaidCreditGrant(
+  userId: string,
+  grantId: string,
+  mode: "unused" | "full",
+): Promise<CreditGrant | null> {
+  const redis = getRedis();
+  const usedRaw = await redis.get<number>(PAID_USED_KEY(userId));
+  const used =
+    typeof usedRaw === "number" && Number.isFinite(usedRaw) ? usedRaw : 0;
+  const { grants, used: sweptUsed } = await sweepExpiredPaidGrants(userId, used);
+  const index = grants.findIndex((grant) => grant.id === grantId);
+  if (index < 0) return null;
+  const attributed = attributeGrants(grants, sweptUsed);
+  const target = attributed.find((grant) => grant.id === grantId) ?? null;
+  const [removed] = grants.splice(index, 1);
+  if (grants.length === 0) {
+    await redis.del(PAID_GRANTS_KEY(userId));
+  } else {
+    await redis.set(PAID_GRANTS_KEY(userId), grants);
+  }
+  if (mode === "unused" && target && target.consumed > 0) {
+    await redis.incrbyfloat(PAID_USED_KEY(userId), -target.consumed);
+  }
+  return removed;
+}
+
+/** 在付费桶预扣 holdCredits(付费优先);返回实际预扣额。 */
+export async function reservePaidCredits(
+  userId: string,
+  holdCredits: number,
+): Promise<number> {
+  const redis = getRedis();
+  const reserved =
+    Number.isFinite(holdCredits) && holdCredits > 0 ? holdCredits : 0;
+  if (reserved > 0) {
+    await redis.incrbyfloat(PAID_USED_KEY(userId), reserved);
+  }
+  return reserved;
+}
+
 export type UsageLogEntry = {
   ts: number;
   model: string;
@@ -312,6 +447,16 @@ export type UsageLogEntry = {
   ttftMs?: number;
   /** 上游错误信息(失败时摘录,便于后台排障,无需登服务器看日志)。 */
   error?: string;
+  /** 客户端应用(从 User-Agent 识别,如 Claude Code / Codex)。 */
+  app?: string;
+  /** 结算时真实生效的账号/密钥倍率。 */
+  usageRate?: number;
+  /** 结算时价格中包含的平台倍率(挂牌价 ÷ 基准价)。 */
+  priceMultiplier?: number;
+  /** 本次扣费按额度来源拆分:付费 / 免费 / 会员套餐(周期)。 */
+  paidCredits?: number;
+  freeCredits?: number;
+  planCredits?: number;
 };
 
 /**
@@ -482,6 +627,7 @@ export async function settleReservation(
   reservedCredits: number,
   entry: UsageLogEntry,
   outcome: SettlementOutcome,
+  reservedPaid = 0,
 ): Promise<void> {
   const redis = getRedis();
   try {
@@ -492,7 +638,11 @@ export async function settleReservation(
     if (outcome === "failed") {
       finalCharge = 0;
     } else if (outcome === "unmetered") {
-      finalCharge = Math.max(reservedCredits, 0);
+      // Keep the ENTIRE pre-authorization (free + paid holds) as the charge:
+      // a dropped/unmetered stream must not be free. Charging only the free
+      // hold refunded the whole paid hold — unmetered calls were free for
+      // paid-bucket accounts.
+      finalCharge = Math.max(reservedCredits + reservedPaid, 0);
     } else {
       finalCharge = actualCost;
     }
@@ -510,6 +660,19 @@ export async function settleReservation(
     const unlimitedActive =
       finalCharge > 0 && (await isUnlimitedActive(userId));
 
+    // 付费优先:付费桶 → 免费池 → 会员套餐(周期)。
+    let paidShare = 0;
+    if (finalCharge > 0 && !unlimitedActive) {
+      const paid = await getPaidQuota(userId);
+      // paidUsedCredits 仍含本次付费预扣;回退它以还原调用开始时的付费余额。
+      const paidUsedBefore = paid.paidUsedCredits - reservedPaid;
+      const paidRemainingBefore = Math.max(
+        0,
+        paid.paidLimitCredits - paidUsedBefore,
+      );
+      paidShare = Math.min(finalCharge, paidRemainingBefore);
+    }
+
     let freeShare = 0;
     if (finalCharge > 0 && !unlimitedActive) {
       const snapshot = await getQuota(userId);
@@ -520,10 +683,19 @@ export async function settleReservation(
         0,
         snapshot.limitCredits - usedBefore,
       );
-      freeShare = Math.min(finalCharge, freeRemainingBefore);
+      freeShare = Math.min(finalCharge - paidShare, freeRemainingBefore);
     }
-    const planShare = unlimitedActive ? 0 : finalCharge - freeShare;
+    const planShare = unlimitedActive
+      ? 0
+      : finalCharge - paidShare - freeShare;
 
+    // 付费桶回冲:结算份额 − 预扣。
+    const paidDelta = unlimitedActive
+      ? -reservedPaid
+      : paidShare - reservedPaid;
+    if (paidDelta !== 0) {
+      await redis.incrbyfloat(PAID_USED_KEY(userId), paidDelta);
+    }
     const delta = unlimitedActive
       ? -reservedCredits
       : freeShare - reservedCredits;
@@ -574,7 +746,13 @@ export async function settleReservation(
       return;
     }
 
-    const loggedEntry: UsageLogEntry = { ...entry, cost: finalCharge };
+    const loggedEntry: UsageLogEntry = {
+      ...entry,
+      cost: finalCharge,
+      paidCredits: paidShare,
+      freeCredits: freeShare,
+      planCredits: planShare,
+    };
     await redis.lpush(LOG_KEY(userId), loggedEntry);
     await redis.ltrim(LOG_KEY(userId), 0, USAGE_LOG_MAX - 1);
 
@@ -630,6 +808,12 @@ export async function settleReservation(
       latencyMs: entry.latencyMs,
       ttftMs: entry.ttftMs,
       error: entry.error,
+      app: entry.app,
+      usageRate: entry.usageRate,
+      priceMultiplier: entry.priceMultiplier,
+      paidCredits: paidShare,
+      freeCredits: freeShare,
+      planCredits: planShare,
     });
   } catch (error) {
     console.warn("[quota-store] settleReservation failed", error);

@@ -26,6 +26,11 @@ export type CommunityUserRecord = {
    * 老账号为 undefined/false,需在站内横幅完成绑定后才能用完整功能。
    */
   emailVerified?: boolean;
+  /**
+   * 付费账号标记(后台手动设置):与管理员一样豁免速度类限制
+   * (频率限制 / IP 封禁 / 邮箱门禁),但额度照常预扣/结算,封号依然生效。
+   */
+  paid?: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -268,6 +273,8 @@ export type AdminUserListItem = {
   banned: boolean;
   /** Why the account was banned (empty when not banned). */
   banReason: string;
+  /** 付费账号标记(豁免速度类限制,额度照扣)。 */
+  paid: boolean;
   createdAt: string;
 };
 
@@ -382,6 +389,7 @@ export async function listUsersForAdmin(): Promise<AdminUserListItem[]> {
           : null,
         banned: Boolean(user.banned),
         banReason: user.banReason ?? "",
+        paid: Boolean(user.paid),
         createdAt: user.createdAt,
       };
     });
@@ -481,6 +489,30 @@ export async function setUserBanned(
     banned,
     bannedAt: banned ? new Date().toISOString() : undefined,
     banReason: banned ? (reason?.trim() ?? "") : undefined,
+    updatedAt: new Date().toISOString(),
+  };
+  database.users[userIndex] = updatedUser;
+  await writeUsersDatabase(database);
+  return updatedUser;
+}
+
+/**
+ * Mark/unmark an account as paid (付费账号). Paid accounts skip the relay's
+ * speed-type gates (rate limit, IP ban, email-verification gate) exactly like
+ * admins, but quota holds/settlement still apply and account bans still win.
+ */
+export async function setUserPaid(
+  userId: string,
+  paid: boolean,
+): Promise<CommunityUserRecord | null> {
+  const database = await readUsersDatabase();
+  const userIndex = database.users.findIndex((user) => user.id === userId);
+  if (userIndex < 0) {
+    return null;
+  }
+  const updatedUser: CommunityUserRecord = {
+    ...database.users[userIndex],
+    paid,
     updatedAt: new Date().toISOString(),
   };
   database.users[userIndex] = updatedUser;

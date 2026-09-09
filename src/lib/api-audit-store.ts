@@ -73,6 +73,16 @@ export type ApiCallAudit = {
   ttftMs?: number;
   /** 上游错误摘要(失败时)。 */
   error?: string;
+  /** 客户端应用(从 User-Agent 识别,如 Claude Code / Codex)。 */
+  app?: string;
+  /** 结算时真实生效的账号/密钥倍率。 */
+  usageRate?: number;
+  /** 结算时价格中包含的平台倍率(挂牌价 ÷ 基准价)。 */
+  priceMultiplier?: number;
+  /** 本次扣费按额度来源拆分:付费 / 免费 / 会员套餐。 */
+  paidCredits?: number;
+  freeCredits?: number;
+  planCredits?: number;
 };
 
 /**
@@ -102,6 +112,41 @@ export function extractClientIp(headers: Headers): string {
     if (first) return first;
   }
   return headers.get("true-client-ip")?.trim() || "unknown";
+}
+
+/**
+ * Best-effort client-app detection from the caller's User-Agent, so the audit
+ * trail shows which tool made each call (Claude Code / Codex / 浏览器…)。
+ * Returns "" when no UA is present; unknown agents are returned trimmed.
+ */
+export function detectClientApp(userAgent: string | null | undefined): string {
+  const ua = (userAgent ?? "").trim();
+  if (!ua) return "";
+  const lower = ua.toLowerCase();
+  if (lower.includes("claude-cli") || lower.includes("claude-code")) {
+    return "Claude Code";
+  }
+  if (lower.includes("codex")) return "Codex";
+  if (lower.includes("cursor")) return "Cursor";
+  if (lower.includes("cline")) return "Cline";
+  if (lower.includes("aider")) return "Aider";
+  if (lower.includes("openai") && lower.includes("python")) {
+    return "OpenAI Python SDK";
+  }
+  if (lower.includes("anthropic") && lower.includes("python")) {
+    return "Anthropic Python SDK";
+  }
+  if (lower.includes("curl")) return "curl";
+  if (lower.includes("python")) return "Python 脚本";
+  if (lower.includes("node")) return "Node.js";
+  if (
+    lower.includes("mozilla") ||
+    lower.includes("chrome") ||
+    lower.includes("safari")
+  ) {
+    return "浏览器";
+  }
+  return ua.slice(0, 32);
 }
 
 /**

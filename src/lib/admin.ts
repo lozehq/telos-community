@@ -36,6 +36,7 @@ import { getModelCards, type ModelCardView } from "@/lib/models-view";
 import {
   getDailyUsage,
   getQuota,
+  getPaidQuota,
   getUserDailyUsage,
   getSiteDailyStats,
   getSiteModelDailyUsage,
@@ -231,6 +232,8 @@ export type AdminAccountRow = {
   isAdmin: boolean;
   banned: boolean;
   banReason: string;
+  /** 付费账号标记:豁免速度类限制(额度照扣)。 */
+  paid: boolean;
   createdAt: string;
   planId: string;
   planDaysRemaining: number | null;
@@ -238,6 +241,10 @@ export type AdminAccountRow = {
   limitCredits: number;
   usedCredits: number;
   remainingCredits: number;
+  /** 付费额度(充值余额):剩余 / 充值总额 / 已用。 */
+  paidRemaining: number;
+  paidLimit: number;
+  paidUsed: number;
   windows: {
     h5: PlanWindowUsage;
     week: PlanWindowUsage;
@@ -270,6 +277,11 @@ type AccountRowSource = {
   keyCount: number;
   ipCount: number;
   deviceCount: number;
+  paidQuota: {
+    paidLimitCredits: number;
+    paidUsedCredits: number;
+    paidRemainingCredits: number;
+  };
   daily: Array<{ calls: number; tokens: number; cost: number }>;
 };
 
@@ -284,6 +296,7 @@ function toAdminAccountRow(
     isAdmin: user.role === "admin",
     banned: user.banned,
     banReason: user.banReason,
+    paid: user.paid,
     createdAt: user.createdAt,
     planId: source.assignment.planId,
     planDaysRemaining: source.assignment.daysRemaining,
@@ -291,6 +304,9 @@ function toAdminAccountRow(
     limitCredits: source.quota.limitCredits,
     usedCredits: source.quota.usedCredits,
     remainingCredits: source.quota.remainingCredits,
+    paidRemaining: source.paidQuota.paidRemainingCredits,
+    paidLimit: source.paidQuota.paidLimitCredits,
+    paidUsed: source.paidQuota.paidUsedCredits,
     windows: source.planUsage.windows,
     usageRate: source.usageRate,
     keyCount: source.keyCount,
@@ -303,9 +319,10 @@ function toAdminAccountRow(
 }
 
 async function loadAccountRowSource(userId: string): Promise<AccountRowSource> {
-  const [quota, assignment, planUsage, usageRate, keys, ips, devices, daily] =
+  const [quota, paidQuota, assignment, planUsage, usageRate, keys, ips, devices, daily] =
     await Promise.all([
       getQuota(userId),
+      getPaidQuota(userId),
       getAccountPlanAssignment(userId),
       getAccountPlanUsage(userId),
       getAccountRate(userId),
@@ -316,6 +333,7 @@ async function loadAccountRowSource(userId: string): Promise<AccountRowSource> {
     ]);
   return {
     quota,
+    paidQuota,
     assignment,
     planUsage,
     usageRate,

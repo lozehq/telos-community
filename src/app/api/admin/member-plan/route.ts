@@ -20,7 +20,8 @@ export const dynamic = "force-dynamic";
  *         window usage, free-quota snapshot, and ban state. Also returns the
  *         available plan catalog.
  * POST -> assign a plan to an account. Body: { userId, planId, durationDays? }
- *         durationDays > 0 = 到期自动回落 Free; 省略/0 = 永久.
+ *         durationDays > 0 = N 天后到期自动回落 Free; null/0 = 永久;
+ *         省略 durationDays = 保持账号现有有效期(仅换档位,不改时长).
  */
 export async function GET() {
   const admin = await requireAdminUser();
@@ -87,23 +88,31 @@ export async function POST(request: Request) {
   if (!MEMBER_PLANS.some((plan) => plan.id === planId)) {
     return NextResponse.json({ error: "未知套餐" }, { status: 400 });
   }
-  const durationDays =
-    typeof body.durationDays === "number" &&
-    Number.isFinite(body.durationDays) &&
-    body.durationDays > 0
-      ? Math.floor(body.durationDays)
-      : null;
+  // undefined = 保持原有效期; null/0/非法数字 = 永久; >0 = N 天。
+  const rawDuration = body.durationDays;
+  const durationDays: number | null | undefined =
+    typeof rawDuration === "number" &&
+    Number.isFinite(rawDuration) &&
+    rawDuration > 0
+      ? Math.floor(rawDuration)
+      : rawDuration === undefined
+        ? undefined
+        : null;
 
   try {
     const plan = await setAccountPlan(userId, planId as MemberPlanId, {
       durationDays,
     });
+    // 读取回写后的实际有效期,让通知文案对"保持/永久/N 天"都准确。
+    const assignment = await getAccountPlanAssignment(userId);
     // 站内通知:套餐变更对用户透明可见。
     await notify(userId, {
       type: "plan",
       title: "会员套餐已更新",
       body: `你的套餐已调整为「${plan.label}」${
-        durationDays ? `,有效期 ${durationDays} 天,到期自动回落 Free` : "(永久)"
+        assignment.daysRemaining
+          ? `,有效期剩 ${assignment.daysRemaining} 天,到期自动回落 Free`
+          : "(永久)"
       }。`,
       href: "/account",
     });

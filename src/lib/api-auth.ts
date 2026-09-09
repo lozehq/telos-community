@@ -1,6 +1,11 @@
-import { resolveApiKey } from "@/lib/api-key-store";
+import { resolveApiKey, isModelAllowedByKey } from "@/lib/api-key-store";
 import { getModelConfig } from "@/lib/api-config-store";
-import { reserveCredits, getQuota } from "@/lib/quota-store";
+import {
+  reserveCredits,
+  getQuota,
+  getPaidQuota,
+  reservePaidCredits,
+} from "@/lib/quota-store";
 import { estimateMaxCost } from "@/lib/pricing";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { findUserById, isAdminEmail } from "@/lib/user-store";
@@ -27,6 +32,8 @@ export type ApiAuthSuccess = {
   keyPrefix: string;
   model: ModelConfig;
   reservedCredits: number;
+  /** 付费桶预扣额(结算时回冲)。付费优先扣,故通常先于免费桶。 */
+  reservedPaid: number;
   /** Effective usage-rate multiplier for this call (key rate wins over account). */
   usageRate: number;
 };
@@ -71,7 +78,7 @@ export async function authenticateApiRequest(
     return { ok: false, status: 401, message: "API 密钥无效或已吊销" };
   }
 
-  // 账号查询前置:管理员豁免 IP 封禁/频率限制/额度限制,需要先知道角色。
+  // 账号查询前置:管理员/付费账号豁免 IP 封禁/频率限制等速度类门禁,需要先知道角色。
   // Account ban (封号): every key owned by a banned account is dead, even if
   // the key itself was never revoked. 封号是唯一的总开关,管理员也不豁免。
   const keyOwner = await findUserById(lookup.userId);
@@ -86,15 +93,18 @@ export async function authenticateApiRequest(
     };
   }
 
-  // 管理员(运营/测试)在中继上无任何限制:豁免 IP 封禁、频率限制与额度扣费。
+  // 管理员(运营/测试)豁免速度类限制:IP 封禁、邮箱门禁与频率限制;额度照常扣减。
   const callerIsAdmin = keyOwner
     ? keyOwner.role === "admin" || isAdminEmail(keyOwner.email)
     : false;
+  // 付费账号(后台标记)与管理员同等豁免速度类限制 —— 只要有额度就不限速、不限并发。
+  // 额度不豁免(预扣/结算照常),封号总开关依然生效。
+  const bypassSpeedLimits = callerIsAdmin || Boolean(keyOwner?.paid);
 
   // IP access control: reject banned IPs (globally, or for this specific key).
-  // 管理员豁免:运营本机可能被关联风控误伤,且管理员本来就能在后台自助解封。
+  // 管理员/付费账号豁免:运营本机可能被关联风控误伤,且管理员本来就能在后台自助解封。
   const clientIp = extractClientIp(headers);
-  if (!callerIsAdmin && (await isIpBanned(clientIp, lookup.keyId))) {
+  if (!bypassSpeedLimits && (await isIpBanned(clientIp, lookup.keyId))) {
     return {
       ok: false,
       status: 403,
@@ -104,8 +114,8 @@ export async function authenticateApiRequest(
   }
 
   // 邮箱绑定门禁:邮箱验证码上线前的老账号,其存量密钥在补绑邮箱前一律
-  // 拒绝转发 —— 一次性邮箱注册的羊毛号到这一步被清退。管理员豁免。
-  if (!callerIsAdmin && keyOwner && !keyOwner.emailVerified) {
+  // 拒绝转发 —— 一次性邮箱注册的羊毛号到这一步被清退。管理员/付费账号豁免。
+  if (!bypassSpeedLimits && keyOwner && !keyOwner.emailVerified) {
     return {
       ok: false,
       status: 403,
@@ -114,7 +124,7 @@ export async function authenticateApiRequest(
     };
   }
 
-  if (!callerIsAdmin) {
+  if (!bypassSpeedLimits) {
     // Fail closed: a store outage must not open an unlimited relay window,
     // which would allow unpaid usage and upstream cost overruns.
     const rateLimit = await enforceRateLimit({
@@ -146,6 +156,15 @@ export async function authenticateApiRequest(
   // Pre-authorize a conservative max cost, scaled by the effective usage-rate
   // multiplier (key-level rate wins over account-level). This bounds
   // single-request overspend and ensures a dropped/aborted stream is not free.
+  // 每密钥模型访问限制：缺省不限制；超出允许/禁止名单则拒绝（按 canonical id 判定）。
+  if (!isModelAllowedByKey(lookup.modelAccess, model.id)) {
+    return {
+      ok: false,
+      status: 403,
+      message: `该密钥无权使用模型 ${model.id}`,
+    };
+  }
+
   const usageRate = await getEffectiveRate({
     userId: lookup.userId,
     keyId: lookup.keyId,
@@ -164,6 +183,7 @@ export async function authenticateApiRequest(
       keyPrefix: lookup.keyPrefix,
       model,
       reservedCredits: 0,
+      reservedPaid: 0,
       usageRate,
     };
   }
@@ -175,9 +195,11 @@ export async function authenticateApiRequest(
   // settlement. (Plan windows are shared by every key the account owns.)
   const quota = await getQuota(lookup.userId);
   const freeRemaining = Math.max(0, quota.remainingCredits);
+  const paid = await getPaidQuota(lookup.userId);
+  const paidRemaining = Math.max(0, paid.paidRemainingCredits);
   const planRemaining = await getPlanRemainingAllowance(lookup.userId);
 
-  if (freeRemaining + planRemaining < estimatedCost) {
+  if (paidRemaining + freeRemaining + planRemaining < estimatedCost) {
     return {
       ok: false,
       status: 402,
@@ -188,7 +210,10 @@ export async function authenticateApiRequest(
     };
   }
 
-  const holdOnFree = Math.min(estimatedCost, freeRemaining);
+  // 付费优先:先在付费桶预扣,不足再在免费池预扣;套餐溢出部分结算时再计,不预扣。
+  const holdOnPaid = Math.min(estimatedCost, paidRemaining);
+  const holdOnFree = Math.min(estimatedCost - holdOnPaid, freeRemaining);
+  const reservedPaid = await reservePaidCredits(lookup.userId, holdOnPaid);
   const reservation = await reserveCredits(lookup.userId, holdOnFree);
 
   return {
@@ -198,6 +223,7 @@ export async function authenticateApiRequest(
     keyPrefix: lookup.keyPrefix,
     model,
     reservedCredits: reservation.reservedCredits,
+    reservedPaid,
     usageRate,
   };
 }

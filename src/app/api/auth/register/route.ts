@@ -95,18 +95,21 @@ export async function POST(request: Request) {
     }
 
     const { displayName, email, password, code } = parsedBody.data;
+
+    // 邮箱验证码校验(单用,验证通过即销毁;5 次错误自动失效)。
+    // 必须先于"已注册"检查:只有邮箱本人能拿到有效验证码,把 409 挪到
+    // 验证之后,攻击者就无法不经验证码直接探测注册邮箱(枚举)。
+    const codeResult = await verifyEmailCode(email, code);
+    if (!codeResult.ok) {
+      return NextResponse.json({ error: codeResult.error }, { status: 400 });
+    }
+
     const existingUser = await findUserByEmail(email);
     if (existingUser) {
       return NextResponse.json(
         { error: "该邮箱已注册，请直接登录" },
         { status: 409 },
       );
-    }
-
-    // 邮箱验证码校验(单用,验证通过即销毁;5 次错误自动失效)。
-    const codeResult = await verifyEmailCode(email, code);
-    if (!codeResult.ok) {
-      return NextResponse.json({ error: codeResult.error }, { status: 400 });
     }
 
     const passwordHash = await hash(password, 10);

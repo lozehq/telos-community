@@ -75,16 +75,28 @@ function PlanAssigner({
 }: {
   account: AccountRow;
   saving: boolean;
-  onAssign: (userId: string, planId: string, durationDays: number | null) => void;
+  onAssign: (
+    userId: string,
+    planId: string,
+    durationDays: number | null | "keep",
+  ) => void;
 }) {
-  const [days, setDays] = useState("0");
+  // 已有生效套餐的账号默认"保持现状":只换档位绝不动原有效期
+  // (旧行为本地默认"永久",会静默覆盖原到期日)。Free/已过期默认"永久"。
+  const [days, setDays] = useState(
+    account.planId !== "free" && !account.planExpired ? "keep" : "0",
+  );
   return (
     <div className="flex items-center gap-1.5">
       <div className="w-28 shrink-0">
         <Select
           value={account.planId}
           onChange={(event) =>
-            onAssign(account.userId, event.target.value, Number(days) || null)
+            onAssign(
+              account.userId,
+              event.target.value,
+              days === "keep" ? "keep" : Number(days) || null,
+            )
           }
           disabled={saving}
           className="h-8 text-xs"
@@ -103,12 +115,17 @@ function PlanAssigner({
           onChange={(event) => {
             const value = event.target.value;
             setDays(value);
-            onAssign(account.userId, account.planId, Number(value) || null);
+            onAssign(
+              account.userId,
+              account.planId,
+              value === "keep" ? "keep" : Number(value) || null,
+            );
           }}
           disabled={saving}
           className="h-8 text-xs"
           aria-label="有效期"
         >
+          <option value="keep">保持现状</option>
           <option value="0">永久</option>
           <option value="7">7 天</option>
           <option value="30">30 天</option>
@@ -173,20 +190,27 @@ export function MemberPlanManager() {
   async function changePlan(
     userId: string,
     planId: string,
-    durationDays: number | null,
+    durationDays: number | null | "keep",
   ) {
     setSavingUserId(userId);
     try {
+      // "keep" = 请求体不携带 durationDays,服务端保持原有效期不动。
       const response = await fetch("/api/admin/member-plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId, planId, durationDays }),
+        body: JSON.stringify(
+          durationDays === "keep"
+            ? { userId, planId }
+            : { userId, planId, durationDays },
+        ),
       });
       if (response.ok) {
         toast.success(
-          durationDays
-            ? `已更新会员套餐(有效期 ${durationDays} 天)`
-            : "已更新会员套餐(永久)",
+          durationDays === "keep"
+            ? "已更新会员套餐(有效期保持不变)"
+            : durationDays
+              ? `已更新会员套餐(有效期 ${durationDays} 天)`
+              : "已更新会员套餐(永久)",
         );
         await load();
         router.refresh();
@@ -377,7 +401,10 @@ export function MemberPlanManager() {
                           )}
                         </TableCell>
                         <TableCell>
+                          {/* key 含套餐与到期信息:保存后数据刷新即重置该行
+                              选择器,"保持现状"默认值始终跟随最新分配 */}
                           <PlanAssigner
+                            key={`${account.userId}:${account.planId}:${account.planExpiresAt ?? "perm"}`}
                             account={account}
                             saving={savingUserId === account.userId}
                             onAssign={changePlan}

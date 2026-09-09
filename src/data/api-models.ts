@@ -84,6 +84,11 @@ type SeedInput = {
   id: string;
   label: string;
   contextWindow: number;
+  /**
+   * 客户端别名:用这些名字(裸名 / 小写等)调用时解析到本模型,避免非标模型名
+   * 触发 404。别名匹配不区分大小写(见 api-config-store.getModelConfig)。
+   */
+  aliases?: string[];
 };
 
 /**
@@ -109,8 +114,25 @@ const SEED_INPUTS: SeedInput[] = [
     label: "Gemma 4 26B",
     contextWindow: 100_000,
   },
+  {
+    id: "zai-org/GLM-5.3",
+    label: "GLM-5.3",
+    contextWindow: 256_000,
+    aliases: ["GLM-5.3", "glm-5.3"],
+  },
+  {
+    id: "zai-org/GLM-5.3-Flash",
+    label: "GLM-5.3-Flash",
+    contextWindow: 256_000,
+    aliases: ["GLM-5.3-Flash", "glm-5.3-flash"],
+  },
   { id: "zai-org/GLM-5.2", label: "GLM-5.2", contextWindow: 256_000 },
-  { id: "Kimi-K3", label: "Kimi K3", contextWindow: 256_000 },
+  {
+    id: "Kimi-K3",
+    label: "Kimi K3",
+    contextWindow: 256_000,
+    aliases: ["kimi-k3", "Kimi K3"],
+  },
   { id: "qwen3-8b", label: "Qwen3 8B", contextWindow: 32_000 },
 ];
 
@@ -155,8 +177,13 @@ export function basePriceFor(modelId: string): PriceTriple {
   if (id.includes("kimi"))
     return { inputPrice: 3, outputPrice: 15, cachePrice: 0.3 };
   // GLM-5.2 (Z.ai) list price: $1.40 in / $4.40 out per 1M tokens.
+  // GLM-5.3-Flash(Z.ai)市价:$0.15 / $0.50 每 1M tokens(缓存 $0.03)。
+  // 必须先于 glm 判断 —— "glm-5.3-flash" 同时含两个关键词。
+  if (id.includes("flash"))
+    return { inputPrice: 0.15, outputPrice: 0.5, cachePrice: 0.03 };
+  // GLM-5.3(Z.ai)市价:$1.40 / $4.40 每 1M tokens(缓存 $0.26,2026-09)。
   if (id.includes("glm"))
-    return { inputPrice: 1.4, outputPrice: 4.4, cachePrice: 0.14 };
+    return { inputPrice: 1.4, outputPrice: 4.4, cachePrice: 0.26 };
   // open-weight / small models
   return { inputPrice: 0.2, outputPrice: 0.6, cachePrice: 0.02 };
 }
@@ -184,6 +211,7 @@ function buildModelConfig(input: {
   id: string;
   label: string;
   contextWindow: number;
+  aliases?: string[];
 }): ModelConfig {
   const brandId = resolveBrandId(input.id);
   const base = basePriceFor(input.id);
@@ -203,6 +231,7 @@ function buildModelConfig(input: {
     baseOutputPrice: base.outputPrice,
     baseCachePrice: base.cachePrice,
     description: "",
+    ...(input.aliases ? { aliases: input.aliases } : {}),
   } satisfies ModelConfig;
 }
 

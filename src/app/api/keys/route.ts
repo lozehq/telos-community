@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { createApiKey, listUserApiKeys } from "@/lib/api-key-store";
+import {
+  createApiKey,
+  listUserApiKeys,
+  normalizeModelAccess,
+} from "@/lib/api-key-store";
 import { getQuota } from "@/lib/quota-store";
+import { getEnabledModelConfigs } from "@/lib/api-config-store";
 import { readJsonBody, BODY_LIMITS } from "@/lib/request-body";
 
 export const runtime = "nodejs";
@@ -17,12 +22,17 @@ export async function GET() {
       return NextResponse.json({ error: "请先登录" }, { status: 401 });
     }
 
-    const [keys, quota] = await Promise.all([
+    const [keys, quota, modelConfigs] = await Promise.all([
       listUserApiKeys(currentUser.id),
       getQuota(currentUser.id),
+      getEnabledModelConfigs(),
     ]);
 
-    return NextResponse.json({ keys, quota });
+    return NextResponse.json({
+      keys,
+      quota,
+      models: modelConfigs.map((model) => ({ id: model.id, label: model.label })),
+    });
   } catch (error) {
     console.error("[api/keys] GET failed", error);
     return NextResponse.json({ error: "获取密钥失败" }, { status: 500 });
@@ -49,13 +59,18 @@ export async function POST(request: Request) {
     if (!bodyResult.ok) {
       return bodyResult.response;
     }
-    const body = bodyResult.body as { name?: string };
+    const body = bodyResult.body as { name?: string; modelAccess?: unknown };
     const name =
       typeof body.name === "string" && body.name.trim()
         ? body.name.trim().slice(0, 40)
         : "默认密钥";
+    const modelAccess = normalizeModelAccess(body.modelAccess);
 
-    const { record, plaintextKey } = await createApiKey(currentUser.id, name);
+    const { record, plaintextKey } = await createApiKey(
+      currentUser.id,
+      name,
+      modelAccess,
+    );
 
     return NextResponse.json(
       {

@@ -113,10 +113,12 @@ export function RedeemPanel() {
       });
       const result = (await response.json()) as {
         summary?: string;
+        message?: string;
+        recharge?: boolean;
         error?: string;
       };
       if (response.ok) {
-        toast.success(`兑换成功:${result.summary ?? "奖励已到账"}`);
+        toast.success(result.message ?? `兑换成功:${result.summary ?? "奖励已到账"}`);
         setCode("");
         await load();
       } else {

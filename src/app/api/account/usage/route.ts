@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import {
   getQuota,
+  getPaidQuota,
   getUsageLog,
   getUserDailyUsage,
   getUserCostBreakdownByModel,
@@ -36,8 +37,9 @@ export async function GET() {
     const userId = currentUser.id;
     // Log is only needed for the "recent calls" list + per-key rollup now;
     // the 7-day totals/trend come from the per-user daily aggregates.
-    const [quota, log, dailyPoints, models] = await Promise.all([
+    const [quota, paid, log, dailyPoints, models] = await Promise.all([
       getQuota(userId),
+      getPaidQuota(userId),
       getUsageLog(userId, 40),
       getUserDailyUsage(userId, 7),
       getModelConfigs(),
@@ -165,6 +167,7 @@ export async function GET() {
     return NextResponse.json({
       quota,
       grants: quota.grants,
+      paid,
       unlimitedUntil: unlimitedUntil > Date.now() ? unlimitedUntil : null,
       isAdmin: currentUser.isAdmin,
       daily,

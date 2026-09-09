@@ -113,6 +113,7 @@ function CreateCodeForm({ onCreated }: { onCreated: () => void }) {
   const [kind, setKind] = useState<RedeemRewardKind>("credits");
   const [credits, setCredits] = useState("10");
   const [creditTtl, setCreditTtl] = useState("0");
+  const [creditCategory, setCreditCategory] = useState<"free" | "paid">("free");
   const [planId, setPlanId] = useState("charity");
   const [planDays, setPlanDays] = useState("30");
   const [unlimitedSeconds, setUnlimitedSeconds] = useState("3600");
@@ -137,6 +138,7 @@ function CreateCodeForm({ onCreated }: { onCreated: () => void }) {
           kind,
           credits: Number(credits) || 0,
           creditTtlSeconds: Number(creditTtl) || null,
+          creditCategory,
           planId,
           planDays: Number(planDays) || null,
           unlimitedSeconds: Number(unlimitedSeconds) || 0,
@@ -215,6 +217,21 @@ function CreateCodeForm({ onCreated }: { onCreated: () => void }) {
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {kind === "credits" ? (
             <>
+              <label className="space-y-1">
+                <span className="text-xs text-muted-foreground">额度类型</span>
+                <Select
+                  value={creditCategory}
+                  onChange={(e) =>
+                    setCreditCategory(
+                      e.target.value === "paid" ? "paid" : "free",
+                    )
+                  }
+                  className="h-9"
+                >
+                  <option value="free">免费额度</option>
+                  <option value="paid">付费额度（充值）</option>
+                </Select>
+              </label>
               <label className="space-y-1">
                 <span className="text-xs text-muted-foreground">额度数量</span>
                 <Input

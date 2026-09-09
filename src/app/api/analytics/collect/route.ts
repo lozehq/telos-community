@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { recordPageView } from "@/lib/analytics-store";
+import { readJsonBody, BODY_LIMITS } from "@/lib/request-body";
 
 export const runtime = "nodejs";
 
@@ -21,7 +22,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "unauthorized" }, { status: 401 });
     }
 
-    const body = (await request.json()) as {
+    // Same size guard as every other mutation route: this endpoint is
+    // CSRF-exempt and open by default, so an unbounded body would be a cheap
+    // IO/CPU amplifier against the full-file analytics rewrite.
+    const parsed = await readJsonBody(request, BODY_LIMITS.standard);
+    if (!parsed.ok) {
+      return parsed.response;
+    }
+    const body = parsed.body as {
       path?: string;
       method?: string;
       ip?: string;

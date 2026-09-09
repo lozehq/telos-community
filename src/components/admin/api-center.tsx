@@ -70,6 +70,7 @@ import type {
 import type { UsageTimeseriesPoint, CostBreakdownItem } from "@/lib/quota-store";
 import { formatCredits, formatPrice } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
+import { BucketTag } from "@/components/admin/bucket-tag";
 
 function formatNumber(value: number): string {
   return new Intl.NumberFormat("en-US").format(Math.round(value));
@@ -2277,6 +2278,16 @@ const recentColumns: DataTableColumn<RecentCallRow>[] = [
     sortValue: (row) => row.endpoint,
   },
   {
+    key: "app",
+    header: "App",
+    render: (row) => (
+      <span className="text-[11px] text-muted-foreground">
+        {row.app || "—"}
+      </span>
+    ),
+    sortValue: (row) => row.app ?? "",
+  },
+  {
     key: "status",
     header: "状态",
     render: (row) => <StatusBadge status={row.status} />,
@@ -2302,6 +2313,15 @@ const recentColumns: DataTableColumn<RecentCallRow>[] = [
       </span>
     ),
     sortValue: (row) => row.latencyMs ?? 0,
+  },
+  {
+    key: "bucket",
+    header: "额度来源",
+    render: (row) => <BucketTag call={row} />,
+    sortValue: (row) =>
+      (row.paidCredits ?? 0) * 3 +
+      (row.freeCredits ?? 0) * 2 +
+      (row.planCredits ?? 0),
   },
   {
     key: "cost",
@@ -2526,6 +2546,22 @@ function CallDetailDrawer({
                 </DetailRow>
                 <DetailRow label="消耗额度">
                   <span className="tabular-nums">{formatCredits(call.cost)}</span>
+                </DetailRow>
+                <DetailRow label="客户端 App">{call.app || "—"}</DetailRow>
+                <DetailRow label="实际倍率(结算时)">
+                  {call.priceMultiplier != null || call.usageRate != null ? (
+                    <span className="tabular-nums">
+                      平台 ×{call.priceMultiplier ?? 1} · 账号/密钥 ×
+                      {call.usageRate ?? 1} = 总计 ×
+                      {Number(
+                        (
+                          (call.priceMultiplier ?? 1) * (call.usageRate ?? 1)
+                        ).toFixed(4),
+                      )}
+                    </span>
+                  ) : (
+                    "—"
+                  )}
                 </DetailRow>
               </div>
 

@@ -120,8 +120,10 @@ export async function getAccountPlan(userId: string): Promise<MemberPlan> {
 }
 
 /**
- * Assign a plan to an account. `durationDays` set the membership validity:
- * a positive number = expires in that many days; omitted/null/0 = 永久.
+ * Assign a plan to an account. `durationDays` sets the membership validity:
+ * a positive number = expires in that many days; null/0 = 永久;
+ * omitted (undefined) = 保持账号现有有效期(改档位不重置时长)。
+ * 已过期/不存在的分配没有可保留的时长,省略时视为永久。
  */
 export async function setAccountPlan(
   userId: string,
@@ -131,10 +133,17 @@ export async function setAccountPlan(
   const redis = getRedis();
   const plan = getMemberPlanDef(planId);
   const days = options?.durationDays;
-  const expiresAt =
-    typeof days === "number" && Number.isFinite(days) && days > 0
-      ? Date.now() + days * 86400_000
-      : null;
+  let expiresAt: number | null;
+  if (typeof days === "number" && Number.isFinite(days) && days > 0) {
+    expiresAt = Date.now() + days * 86400_000;
+  } else if (days === undefined) {
+    // 省略 = 保留当前有效期(改档位场景)。保留一个已过期的到期日会让
+    // 新套餐立刻过期,所以过期/无分配时退化为永久。
+    const current = await getAccountPlanAssignment(userId);
+    expiresAt = current.expired ? null : current.expiresAt;
+  } else {
+    expiresAt = null;
+  }
   await redis.set(PLAN_KEY(userId), { planId: plan.id, expiresAt });
   return plan;
 }
@@ -240,10 +249,12 @@ export async function recordAccountPlanUsage(
     const windowStart = currentWindowStart(windowSeconds);
     const usedKey = USED_KEY(userId, window, windowStart);
     try {
-      const next = await redis.incrbyfloat(usedKey, cost);
-      if (next === cost) {
-        await redis.expire(usedKey, windowSeconds);
-      }
+      await redis.incrbyfloat(usedKey, cost);
+      // Refresh the cleanup TTL on every write. The previous first-write guard
+      // (`next === cost`) is float equality and can miss, leaving a TTL-less
+      // key that never expires. Sliding expiry is safe: the window start is
+      // part of the key, so billing windows still roll over by key name.
+      await redis.expire(usedKey, windowSeconds);
     } catch (error) {
       console.warn(`[member-plan] record usage failed for ${userId}:${window}`, error);
     }

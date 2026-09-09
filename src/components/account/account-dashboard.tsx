@@ -14,6 +14,7 @@ export type ApiKeyRecord = {
   createdAt: string;
   lastUsedAt: string | null;
   revoked: boolean;
+  modelAccess?: { mode: "allow" | "deny"; models: string[] };
 };
 
 export type QuotaSnapshot = {
@@ -63,8 +64,17 @@ export type CreditGrantInfo = {
   remaining: number;
 };
 
+export type PaidQuotaInfo = {
+  paidLimitCredits: number;
+  paidUsedCredits: number;
+  paidRemainingCredits: number;
+  grants?: CreditGrantInfo[];
+};
+
 export type UsageData = {
   quota: QuotaSnapshot;
+  /** 付费额度桶（充值余额）。 */
+  paid?: PaidQuotaInfo;
   /** 未到期活动额度包(兑换码发放)。 */
   grants?: CreditGrantInfo[];
   /** 无限额度体验截止(ms epoch);null/undefined = 无生效中的体验。 */
@@ -99,6 +109,7 @@ export type UsageData = {
  */
 export function AccountDashboard() {
   const [keys, setKeys] = useState<ApiKeyRecord[]>([]);
+  const [models, setModels] = useState<{ id: string; label: string }[]>([]);
   const [usage, setUsage] = useState<UsageData | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -109,8 +120,12 @@ export function AccountDashboard() {
         fetch("/api/account/usage", { cache: "no-store" }),
       ]);
       if (keysResponse.ok) {
-        const data = (await keysResponse.json()) as { keys?: ApiKeyRecord[] };
+        const data = (await keysResponse.json()) as {
+          keys?: ApiKeyRecord[];
+          models?: { id: string; label: string }[];
+        };
         setKeys(data.keys ?? []);
+        setModels(data.models ?? []);
       }
       if (usageResponse.ok) {
         setUsage((await usageResponse.json()) as UsageData);
@@ -140,7 +155,12 @@ export function AccountDashboard() {
       <QuotaOverview usage={usage} loading={loading} />
       <RedeemPanel />
       <MyPricing usage={usage} loading={loading} />
-      <ApiKeysPanel keys={keys} loading={loading} onKeysChanged={loadAll} />
+      <ApiKeysPanel
+        keys={keys}
+        models={models}
+        loading={loading}
+        onKeysChanged={loadAll}
+      />
       <AccountUsage usage={usage} loading={loading} />
     </div>
   );

@@ -38,11 +38,13 @@ export async function POST(request: Request) {
     keyId: auth.keyId,
     keyPrefix: auth.keyPrefix,
     ip: extractClientIp(request.headers),
+    userAgent: request.headers.get("user-agent") ?? "",
     model: auth.model,
     body,
     stream,
     incomingHeaders: request.headers,
     reservedCredits: auth.reservedCredits,
+    reservedPaid: auth.reservedPaid,
     usageRate: auth.usageRate,
   });
 }

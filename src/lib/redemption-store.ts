@@ -1,6 +1,13 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { getRedis } from "@/lib/redis";
-import { addCreditGrant, removeCreditGrant } from "@/lib/quota-store";
+import {
+  addCreditGrant,
+  removeCreditGrant,
+  addPaidCreditGrant,
+  removePaidCreditGrant,
+  getPaidQuota,
+} from "@/lib/quota-store";
+import { isEmailConfigured, sendRechargeSuccessEmail } from "@/lib/email";
 import {
   getAccountPlanAssignment,
   restoreAccountPlan,
@@ -82,6 +89,7 @@ export type CreateCodeInput = {
   kind: "credits" | "plan" | "unlimited";
   credits?: number;
   creditTtlSeconds?: number | null;
+  creditCategory?: "free" | "paid";
   planId?: string;
   planDays?: number | null;
   unlimitedSeconds?: number;
@@ -230,6 +238,12 @@ export async function createRedemptionCodes(
         input.kind === "credits" && input.creditTtlSeconds
           ? Math.floor(input.creditTtlSeconds)
           : null,
+      creditCategory:
+        input.kind === "credits"
+          ? input.creditCategory === "paid"
+            ? "paid"
+            : "free"
+          : undefined,
       planId: input.kind === "plan" ? input.planId : undefined,
       planDays:
         input.kind === "plan" && input.planDays
@@ -263,12 +277,18 @@ export type RedeemResult =
   | { ok: true; record: RedemptionRecord; code: RedemptionCode }
   | { ok: false; error: string };
 
-/** 发放奖励并构建记录(不含计数与落库,由 redeemCode 编排)。 */
+/** 发奖结果:记录 + 事后通知闭包(通知为纯副作用,失败不影响兑换)。 */
+type GrantedReward = {
+  record: RedemptionRecord;
+  notifyUser: () => Promise<void>;
+};
+
+/** 发放奖励并构建记录(不含计数、落库与通知,由 redeemCode 编排)。 */
 async function grantReward(
   code: RedemptionCode,
   input: { userId: string; email: string; displayName: string; ip: string },
   recordId: string,
-): Promise<RedemptionRecord> {
+): Promise<GrantedReward> {
   const now = Date.now();
   const base: RedemptionRecord = {
     id: recordId,
@@ -288,23 +308,65 @@ async function grantReward(
     const creditExpiresAt = code.creditTtlSeconds
       ? now + code.creditTtlSeconds * 1000
       : null;
+    if (code.creditCategory === "paid") {
+      await addPaidCreditGrant(input.userId, {
+        id: recordId,
+        amount: credits,
+        expiresAt: creditExpiresAt,
+        source: "recharge",
+      });
+      return {
+        record: { ...base, credits, creditExpiresAt, creditCategory: "paid" },
+        // 通知需要余额读数:延迟到闭包里执行,读失败不再牵连发奖结果。
+        notifyUser: async () => {
+          const balanceAfter = (await getPaidQuota(input.userId))
+            .paidRemainingCredits;
+          await notify(input.userId, {
+            type: "quota",
+            title: "充值成功",
+            body: `充值成功，兑换码 ${code.code} 已到账 ${credits} 额度${
+              creditExpiresAt
+                ? `，有效期 ${formatDurationSeconds(code.creditTtlSeconds ?? 0)}`
+                : "（永久有效）"
+            }。当前付费额度余额 ${balanceAfter}。`,
+            href: "/account",
+          });
+          if (isEmailConfigured() && input.email) {
+            try {
+              await sendRechargeSuccessEmail(input.email, {
+                credits,
+                code: code.code,
+                balanceAfter,
+                at: now,
+              });
+            } catch (error) {
+              console.error("[redemption] recharge email failed", error);
+            }
+          }
+        },
+      };
+    }
     await addCreditGrant(input.userId, {
       id: recordId,
       amount: credits,
       expiresAt: creditExpiresAt,
       source: "redemption",
     });
-    await notify(input.userId, {
-      type: "quota",
-      title: "兑换成功",
-      body: `兑换码 ${code.code} 已到账 ${credits} 额度${
-        creditExpiresAt
-          ? `,有效期 ${formatDurationSeconds(code.creditTtlSeconds ?? 0)},到期未用完自动失效`
-          : "(永久有效)"
-      }。`,
-      href: "/account",
-    });
-    return { ...base, credits, creditExpiresAt };
+    return {
+      record: { ...base, credits, creditExpiresAt, creditCategory: "free" },
+      notifyUser: async () => {
+        await notify(input.userId, {
+          type: "quota",
+          title: "兑换成功",
+          body: `兑换码 ${code.code} 已到账 ${credits} 额度${
+            creditExpiresAt
+              ? `,有效期 ${formatDurationSeconds(code.creditTtlSeconds ?? 0)},到期未用完自动失效`
+              : "(永久有效)"
+          }。`,
+          href: "/account",
+        });
+      },
+    };
   }
 
   if (code.kind === "plan") {
@@ -314,34 +376,42 @@ async function grantReward(
     await setAccountPlan(input.userId, planId, {
       durationDays: code.planDays ?? null,
     });
-    await notify(input.userId, {
-      type: "plan",
-      title: "会员兑换成功",
-      body: `兑换码 ${code.code} 已开通「${planId}」套餐${
-        code.planDays ? `,有效期 ${code.planDays} 天` : "(永久)"
-      }。`,
-      href: "/account",
-    });
     return {
-      ...base,
-      planId,
-      planDays: code.planDays ?? null,
-      prevPlan: { planId: prev.planId, expiresAt: prev.expiresAt },
+      record: {
+        ...base,
+        planId,
+        planDays: code.planDays ?? null,
+        prevPlan: { planId: prev.planId, expiresAt: prev.expiresAt },
+      },
+      notifyUser: async () => {
+        await notify(input.userId, {
+          type: "plan",
+          title: "会员兑换成功",
+          body: `兑换码 ${code.code} 已开通「${planId}」套餐${
+            code.planDays ? `,有效期 ${code.planDays} 天` : "(永久)"
+          }。`,
+          href: "/account",
+        });
+      },
     };
   }
 
   // unlimited
   const seconds = code.unlimitedSeconds ?? 0;
   const until = await grantUnlimited(input.userId, recordId, seconds);
-  await notify(input.userId, {
-    type: "quota",
-    title: "无限额度体验已开启",
-    body: `兑换码 ${code.code} 已开启 ${formatDurationSeconds(seconds)} 无限额度${
-      until > now + seconds * 1000 ? "(与已有体验时间叠加顺延)" : ""
-    },到期自动恢复按量计费。`,
-    href: "/account",
-  });
-  return { ...base, unlimitedSeconds: seconds, unlimitedUntil: until };
+  return {
+    record: { ...base, unlimitedSeconds: seconds, unlimitedUntil: until },
+    notifyUser: async () => {
+      await notify(input.userId, {
+        type: "quota",
+        title: "无限额度体验已开启",
+        body: `兑换码 ${code.code} 已开启 ${formatDurationSeconds(seconds)} 无限额度${
+          until > now + seconds * 1000 ? "(与已有体验时间叠加顺延)" : ""
+        },到期自动恢复按量计费。`,
+        href: "/account",
+      });
+    },
+  };
 }
 
 /** 记录落库:指针 key + 全局/单码/单用户三个列表(新在前,各自封顶)。 */
@@ -428,12 +498,11 @@ export async function redeemCode(input: {
   }
 
   const recordId = randomUUID();
+  let granted: GrantedReward;
   try {
-    const record = await grantReward(code, input, recordId);
-    await writeRecord(record);
-    return { ok: true, record, code };
+    granted = await grantReward(code, input, recordId);
   } catch (error) {
-    // 发奖中途失败:回滚计数,允许用户重试。
+    // 发奖中途失败:奖励未落进用户账户,回滚计数,允许用户重试。
     await redis.incrbyfloat(COUNT_KEY(canonical), -1).catch(() => {});
     await redis
       .incrbyfloat(USER_COUNT_KEY(canonical, input.userId), -1)
@@ -441,6 +510,39 @@ export async function redeemCode(input: {
     console.error("[redemption] grant failed", error);
     return { ok: false, error: "兑换失败,请稍后重试" };
   }
+
+  // 发奖已成功:奖励已进入用户账户 —— 从这里起必须按成功返回并保留计数。
+  // 旧行为在落库失败时回滚计数并报"失败",用户重试会重复发奖。
+  let persisted = false;
+  for (let attempt = 1; attempt <= 3 && !persisted; attempt += 1) {
+    try {
+      await writeRecord(granted.record);
+      persisted = true;
+    } catch (error) {
+      console.error(
+        `[redemption] write record failed (attempt ${attempt})`,
+        error,
+      );
+    }
+  }
+  if (!persisted) {
+    // 奖励不撤回;记录缺失只能留待人工对账,必须留下告警痕迹。
+    console.error(
+      "[redemption] record never persisted after retries — manual reconciliation needed",
+      granted.record.id,
+      granted.record.code,
+      granted.record.userId,
+    );
+  }
+
+  // 通知/邮件为纯副作用,失败不影响兑换结果。
+  try {
+    await granted.notifyUser();
+  } catch (error) {
+    console.error("[redemption] notify after grant failed", error);
+  }
+
+  return { ok: true, record: granted.record, code };
 }
 
 /* ------------------------------------------------------------------------ */
@@ -474,7 +576,10 @@ export async function revokeRedemption(input: {
   let detail = "";
 
   if (record.kind === "credits") {
-    const removed = await removeCreditGrant(record.userId, record.id, mode);
+    const removed =
+      record.creditCategory === "paid"
+        ? await removePaidCreditGrant(record.userId, record.id, mode)
+        : await removeCreditGrant(record.userId, record.id, mode);
     if (!removed) {
       return {
         ok: false,

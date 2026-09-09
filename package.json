@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test:e2e": "esbuild scripts/e2e-redeem.ts --bundle --platform=node --format=cjs --outfile=node_modules/.cache/e2e-redeem.cjs --log-level=error && node node_modules/.cache/e2e-redeem.cjs",
+    "test:agent-tools": "esbuild scripts/agent-tools-smoke.ts --bundle --platform=node --format=cjs --external:geoip-lite --outfile=node_modules/.cache/agent-tools-smoke.cjs --log-level=error && node node_modules/.cache/agent-tools-smoke.cjs",
     "test:pentest": "esbuild scripts/pentest.ts --bundle --platform=node --format=cjs --outfile=node_modules/.cache/pentest.cjs --log-level=error && node node_modules/.cache/pentest.cjs"
   },
   "dependencies": {
@@ -36,7 +37,9 @@
     "posthog-js": "^1.411.0",
     "react": "19.2.4",
     "react-dom": "19.2.4",
+    "react-markdown": "^10.1.0",
     "recharts": "^3.10.1",
+    "remark-gfm": "^4.0.1",
     "simple-icons": "^16.28.0",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.6.0",

@@ -103,6 +103,14 @@ export async function POST(request: Request) {
       ok: true,
       record: result.record,
       summary: describeRecord(result.record),
+      recharge:
+        result.record.kind === "credits" &&
+        result.record.creditCategory === "paid",
+      message:
+        result.record.kind === "credits" &&
+        result.record.creditCategory === "paid"
+          ? `充值成功，到账 ${result.record.credits ?? 0} 额度`
+          : undefined,
     });
   } catch (error) {
     console.error("[api/redeem] POST failed", error);

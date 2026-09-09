@@ -21,6 +21,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Toaster } from "@/components/ui/sonner";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
+import { AgentWidget } from "@/components/admin/agent-widget";
 
 const ADMIN_NAV_ITEMS = [
   { href: "/admin", label: "总览", icon: LayoutDashboard, exact: true },
@@ -295,6 +296,7 @@ export function AdminShell({
           </main>
         </div>
       </div>
+      <AgentWidget />
     </div>
   );
 }

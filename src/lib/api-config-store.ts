@@ -80,11 +80,15 @@ export async function getModelConfig(
   modelId: string,
 ): Promise<ModelConfig | null> {
   const models = await getModelConfigs();
-  const direct = models.find((model) => model.id === modelId);
+  // 模型名匹配不区分大小写:glm-5.3 / GLM-5.3 / Kimi-K3 / kimi-k3
+  // 都能命中同一条配置,避免因大小写差异触发 404。
+  const normalized = modelId.trim().toLowerCase();
+  const direct = models.find(
+    (model) => model.id.trim().toLowerCase() === normalized,
+  );
   if (direct) return direct;
   // 别名解析:客户端输入的非标模型名(如 claude-3-5-sonnet-latest)映射到
   // 后台配置的真实模型,避免 404。
-  const normalized = modelId.trim().toLowerCase();
   return (
     models.find((model) =>
       model.aliases?.some((alias) => alias.trim().toLowerCase() === normalized),
@@ -173,7 +177,19 @@ export async function syncModelsFromUpstream(options?: {
     .map((model) => model.id);
 
   if (save && (added.length > 0 || removed.length > 0)) {
-    await setModelConfigs(merged);
+    // 新增模型按当前平台倍率定价(而非静态默认值),与全站价格水位保持一致。
+    let toSave = merged;
+    if (added.length > 0) {
+      const multiplier = await getPriceMultiplier();
+      const repricedNew = new Map(
+        repriceModels(
+          merged.filter((model) => added.includes(model.id)),
+          multiplier,
+        ).map((model) => [model.id, model] as const),
+      );
+      toSave = merged.map((model) => repricedNew.get(model.id) ?? model);
+    }
+    await setModelConfigs(toSave);
   }
 
   return { added, removed, total: merged.length, models: merged };

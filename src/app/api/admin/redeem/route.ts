@@ -56,6 +56,7 @@ export async function POST(request: Request) {
     credits: typeof body.credits === "number" ? body.credits : undefined,
     creditTtlSeconds:
       typeof body.creditTtlSeconds === "number" ? body.creditTtlSeconds : null,
+    creditCategory: body.creditCategory === "paid" ? "paid" : "free",
     planId: typeof body.planId === "string" ? body.planId : undefined,
     planDays: typeof body.planDays === "number" ? body.planDays : null,
     unlimitedSeconds:

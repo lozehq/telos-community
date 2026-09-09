@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Gauge, Infinity as InfinityIcon } from "lucide-react";
+import { Gauge, Infinity as InfinityIcon, Wallet } from "lucide-react";
 import { MemberPlanBadge } from "@/components/member-plan-badge";
+import { RechargeEntry } from "@/components/account/recharge-entry";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatCredits } from "@/lib/pricing";
 import { formatDurationSeconds } from "@/lib/redemption-defs";
@@ -54,6 +55,7 @@ export function QuotaOverview({
 }) {
   const quota = usage?.quota ?? null;
   const plan = usage?.accountPlan ?? null;
+  const paid = usage?.paid ?? null;
   const usedPercent =
     quota && quota.limitCredits > 0
       ? Math.min(100, (quota.usedCredits / quota.limitCredits) * 100)
@@ -179,6 +181,26 @@ export function QuotaOverview({
           ) : null}
         </div>
 
+        {/* 付费额度（充值余额；优先于免费扣减） */}
+        {paid && paid.paidLimitCredits > 0 ? (
+          <div className="min-w-48">
+            <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+              <Wallet className="size-3.5" />
+              付费额度 · 充值余额
+            </p>
+            <p className="mt-2 text-4xl font-semibold tabular-nums tracking-tight text-foreground">
+              {formatCredits(paid.paidRemainingCredits)}
+              <span className="ml-2 text-base font-normal text-muted-foreground">
+                剩余
+              </span>
+            </p>
+            <p className="mt-2 text-xs tabular-nums text-muted-foreground">
+              已用 {formatCredits(paid.paidUsedCredits)} / 充值{" "}
+              {formatCredits(paid.paidLimitCredits)} · 优先扣付费额度
+            </p>
+          </div>
+        ) : null}
+
         {/* Membership plan periodic windows */}
         <div className="w-full sm:max-w-xs sm:flex-none">
           <p className="text-xs text-muted-foreground">
@@ -204,6 +226,9 @@ export function QuotaOverview({
             </p>
           )}
         </div>
+
+        {/* 充值入口:微信扫码充值 */}
+        <RechargeEntry />
       </div>
     </section>
   );

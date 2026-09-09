@@ -1,9 +1,17 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
-import { Check, Copy, KeyRound, Loader2, Trash2 } from "lucide-react";
+import {
+  Check,
+  Copy,
+  KeyRound,
+  Loader2,
+  Settings2,
+  Trash2,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import {
   Card,
   CardHeader,
@@ -13,6 +21,9 @@ import {
 } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import type { ApiKeyRecord } from "@/components/account/account-dashboard";
+
+type ModelAccess = { mode: "allow" | "deny"; models: string[] };
+type ModelOption = { id: string; label: string };
 
 // Mount gate: server + first client render return false, then true after
 // hydration. Lets us read window-only values without a hydration mismatch and
@@ -30,17 +41,103 @@ function formatLastUsed(iso: string | null): string {
   return `最近使用 ${new Date(iso).toLocaleString("zh-CN", { hour12: false, timeZone: "Asia/Shanghai" })}`;
 }
 
+/** 密钥模型权限的一句话摘要。 */
+function accessSummary(access?: ModelAccess | null): string {
+  if (!access || access.models.length === 0) return "全部模型";
+  return access.mode === "allow"
+    ? `仅 ${access.models.length} 个模型`
+    : `禁用 ${access.models.length} 个模型`;
+}
+
+/** 模型访问规则编辑器:不限制 / 仅允许所选 / 禁止所选 + 模型多选。 */
+function ModelAccessControl({
+  models,
+  value,
+  onChange,
+}: {
+  models: ModelOption[];
+  value: ModelAccess | null;
+  onChange: (next: ModelAccess | null) => void;
+}) {
+  const mode = value ? value.mode : "all";
+  const selected = new Set(value?.models ?? []);
+  return (
+    <div className="space-y-2">
+      <Select
+        value={mode}
+        onChange={(e) => {
+          const next = e.target.value;
+          if (next === "all") {
+            onChange(null);
+          } else {
+            onChange({
+              mode: next === "deny" ? "deny" : "allow",
+              models: value?.models ?? [],
+            });
+          }
+        }}
+        className="h-9"
+      >
+        <option value="all">不限制（全部模型可用）</option>
+        <option value="allow">仅允许所选模型</option>
+        <option value="deny">禁止所选模型（其余可用）</option>
+      </Select>
+      {mode !== "all" ? (
+        <div className="max-h-44 space-y-1.5 overflow-y-auto rounded-lg border border-border bg-background/50 p-2.5">
+          {models.length === 0 ? (
+            <p className="text-xs text-muted-foreground">模型列表加载中…</p>
+          ) : (
+            models.map((model) => (
+              <label
+                key={model.id}
+                className="flex cursor-pointer items-center gap-2 text-xs text-foreground"
+              >
+                <input
+                  type="checkbox"
+                  className="size-3.5 accent-neutral-900"
+                  checked={selected.has(model.id)}
+                  onChange={(e) => {
+                    const next = new Set(selected);
+                    if (e.target.checked) next.add(model.id);
+                    else next.delete(model.id);
+                    onChange({
+                      mode: mode === "deny" ? "deny" : "allow",
+                      models: [...next],
+                    });
+                  }}
+                />
+                <span className="truncate">
+                  {model.label}
+                  <span className="ml-1 text-muted-foreground">({model.id})</span>
+                </span>
+              </label>
+            ))
+          )}
+        </div>
+      ) : null}
+      {mode !== "all" && selected.size === 0 ? (
+        <p className="text-[11px] text-amber-600">
+          未选择任何模型，保存后将视为「不限制」。
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * API key card: create, one-time plaintext reveal, list with confirmed revoke,
- * and copy-paste integration snippets. Data is owned by AccountDashboard; this
- * panel only triggers mutations and asks the dashboard to refetch.
+ * per-key model-access restriction, and copy-paste integration snippets. Data
+ * is owned by AccountDashboard; this panel only triggers mutations and asks
+ * the dashboard to refetch.
  */
 export function ApiKeysPanel({
   keys,
+  models,
   loading,
   onKeysChanged,
 }: {
   keys: ApiKeyRecord[];
+  models: ModelOption[];
   loading: boolean;
   onKeysChanged: () => Promise<void>;
 }) {
@@ -51,6 +148,12 @@ export function ApiKeysPanel({
   const [errorMessage, setErrorMessage] = useState("");
   const [revokeTarget, setRevokeTarget] = useState<ApiKeyRecord | null>(null);
   const [isRevoking, setIsRevoking] = useState(false);
+  // 模型权限:创建时(默认收起、不限制)与编辑已有密钥。
+  const [createAccess, setCreateAccess] = useState<ModelAccess | null>(null);
+  const [showCreateAccess, setShowCreateAccess] = useState(false);
+  const [editingKeyId, setEditingKeyId] = useState<string | null>(null);
+  const [editAccess, setEditAccess] = useState<ModelAccess | null>(null);
+  const [isSavingAccess, setIsSavingAccess] = useState(false);
 
   // Only read the real origin after hydration; SSR/first render use a placeholder.
   const isMounted = useSyncExternalStore(
@@ -68,7 +171,7 @@ export function ApiKeysPanel({
       const response = await fetch("/api/keys", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: newKeyName }),
+        body: JSON.stringify({ name: newKeyName, modelAccess: createAccess }),
       });
       const data = (await response.json()) as {
         error?: string;
@@ -80,11 +183,46 @@ export function ApiKeysPanel({
       }
       setFreshKey(data.plaintextKey ?? null);
       setNewKeyName("");
+      setCreateAccess(null);
+      setShowCreateAccess(false);
       await onKeysChanged();
     } catch {
       setErrorMessage("网络异常，请稍后重试");
     } finally {
       setIsCreating(false);
+    }
+  }
+
+  function startEditAccess(key: ApiKeyRecord) {
+    if (editingKeyId === key.keyId) {
+      setEditingKeyId(null);
+      return;
+    }
+    setEditingKeyId(key.keyId);
+    setEditAccess(
+      key.modelAccess
+        ? { mode: key.modelAccess.mode, models: [...key.modelAccess.models] }
+        : null,
+    );
+  }
+
+  async function handleSaveAccess() {
+    if (!editingKeyId) return;
+    setIsSavingAccess(true);
+    try {
+      const response = await fetch(`/api/keys/${editingKeyId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ modelAccess: editAccess }),
+      });
+      if (response.ok) {
+        setEditingKeyId(null);
+        await onKeysChanged();
+      }
+    } catch {
+      // ignore
+    } finally {
+      setIsSavingAccess(false);
     }
   }
 
@@ -129,7 +267,7 @@ export function ApiKeysPanel({
           ) : null}
         </CardTitle>
         <CardDescription>
-          密钥仅在创建时显示一次，请妥善保存
+          密钥仅在创建时显示一次，请妥善保存；可为每个密钥限制可用模型
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
@@ -153,6 +291,34 @@ export function ApiKeysPanel({
             )}
           </Button>
         </div>
+
+        {/* Create: model access (collapsed by default = 不限制) */}
+        <div className="rounded-lg border border-border bg-background/40 p-3">
+          <button
+            type="button"
+            onClick={() => setShowCreateAccess((v) => !v)}
+            className="flex w-full items-center justify-between text-left text-xs font-medium text-muted-foreground hover:text-foreground"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Settings2 className="size-3.5" />
+              模型权限
+              <span className="font-normal">
+                （{accessSummary(createAccess)}，默认全部可用）
+              </span>
+            </span>
+            <span>{showCreateAccess ? "收起" : "展开"}</span>
+          </button>
+          {showCreateAccess ? (
+            <div className="mt-3">
+              <ModelAccessControl
+                models={models}
+                value={createAccess}
+                onChange={setCreateAccess}
+              />
+            </div>
+          ) : null}
+        </div>
+
         {errorMessage ? (
           <p className="text-sm text-destructive">{errorMessage}</p>
         ) : null}
@@ -195,32 +361,77 @@ export function ApiKeysPanel({
         ) : (
           <ul className="divide-y divide-border">
             {keys.map((key) => (
-              <li
-                key={key.keyId}
-                className="flex items-center justify-between gap-3 py-3"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-foreground">
-                    {key.name}
-                  </p>
-                  <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
-                    {key.prefix}••••••••
-                    <span className="mx-1.5 text-border">|</span>
-                    {formatDate(key.createdAt)} 创建
-                    <span className="mx-1.5 text-border">|</span>
-                    {formatLastUsed(key.lastUsedAt)}
-                  </p>
+              <li key={key.keyId} className="py-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-foreground">
+                      {key.name}
+                    </p>
+                    <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
+                      {key.prefix}••••••••
+                      <span className="mx-1.5 text-border">|</span>
+                      {formatDate(key.createdAt)} 创建
+                      <span className="mx-1.5 text-border">|</span>
+                      {formatLastUsed(key.lastUsedAt)}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      模型权限:{accessSummary(key.modelAccess)}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => startEditAccess(key)}
+                      className="text-muted-foreground hover:text-foreground"
+                      title="模型权限"
+                    >
+                      <Settings2 className="size-4" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setRevokeTarget(key)}
+                      className="text-muted-foreground hover:text-destructive"
+                      title="吊销密钥"
+                    >
+                      <Trash2 className="size-4" />
+                    </Button>
+                  </div>
                 </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setRevokeTarget(key)}
-                  className="shrink-0 text-muted-foreground hover:text-destructive"
-                  title="吊销密钥"
-                >
-                  <Trash2 className="size-4" />
-                </Button>
+                {editingKeyId === key.keyId ? (
+                  <div className="mt-3 rounded-lg border border-border bg-background/40 p-3">
+                    <ModelAccessControl
+                      models={models}
+                      value={editAccess}
+                      onChange={setEditAccess}
+                    />
+                    <div className="mt-3 flex justify-end gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setEditingKeyId(null)}
+                      >
+                        取消
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={handleSaveAccess}
+                        disabled={isSavingAccess}
+                      >
+                        {isSavingAccess ? (
+                          <Loader2 className="size-4 animate-spin" />
+                        ) : (
+                          "保存"
+                        )}
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>

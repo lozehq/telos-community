@@ -15,6 +15,8 @@ export type RedemptionCode = {
   credits?: number;
   /** kind=credits:额度有效期(秒);null/undefined = 永久。 */
   creditTtlSeconds?: number | null;
+  /** kind=credits 额度类别:paid=付费额度(独立桶),缺省/free=免费额度。 */
+  creditCategory?: "free" | "paid";
   /** kind=plan:套餐 id。 */
   planId?: string;
   /** kind=plan:会员天数;null/undefined = 永久。 */
@@ -45,6 +47,8 @@ export type RedemptionRecord = {
   /** kind=credits:发放的额度与到期时间(兑换时确定)。 */
   credits?: number;
   creditExpiresAt?: number | null;
+  /** kind=credits 额度类别:paid=付费额度,缺省/free=免费额度。 */
+  creditCategory?: "free" | "paid";
   /** kind=plan:发放的套餐与天数,以及被覆盖的原套餐(撤销时恢复)。 */
   planId?: string;
   planDays?: number | null;
@@ -95,10 +99,15 @@ export const REDEEM_KIND_LABELS: Record<RedeemRewardKind, string> = {
 };
 
 /** 码内容摘要(列表展示用)。 */
+export const REDEEM_CREDIT_CATEGORY_LABELS: Record<"free" | "paid", string> = {
+  free: "免费额度",
+  paid: "付费额度",
+};
+
 export function describeCode(code: RedemptionCode): string {
   if (code.kind === "credits") {
     const ttl = code.creditTtlSeconds;
-    return `${code.credits ?? 0} 额度 · ${
+    return `${code.creditCategory === "paid" ? "付费" : "免费"} ${code.credits ?? 0} 额度 · ${
       ttl ? `${formatDurationSeconds(ttl)}内有效` : "永久"
     }`;
   }
@@ -113,7 +122,7 @@ export function describeCode(code: RedemptionCode): string {
 /** 记录内容摘要(列表展示用)。 */
 export function describeRecord(record: RedemptionRecord): string {
   if (record.kind === "credits") {
-    return `${record.credits ?? 0} 额度${
+    return `${record.creditCategory === "paid" ? "付费 " : ""}${record.credits ?? 0} 额度${
       record.creditExpiresAt ? "(限时)" : "(永久)"
     }`;
   }
