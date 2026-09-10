@@ -8,8 +8,15 @@
 
 /** Default limits in bytes. */
 export const BODY_LIMITS = {
-  /** AI proxy endpoints: prompts + context can be large but not unbounded. */
-  proxy: 2 * 1024 * 1024, // 2 MB
+  /**
+   * AI proxy endpoints: prompts + context can be large but not unbounded.
+   * 2026-09-10: 2 MB was too small for real agent sessions — Kimi-K3 requests
+   * with ~200 messages + tool schemas measured at ~1.5 MB of text alone, and
+   * multimodal (base64 image) turns go well beyond that. Kept below nginx's
+   * `client_max_body_size 25m` so this readable error, not nginx's HTML 413,
+   * is what clients see.
+   */
+  proxy: 20 * 1024 * 1024, // 20 MB
   /** Auth and content creation: small JSON payloads. */
   standard: 100 * 1024, // 100 KB
   /** Admin config updates: model lists can be moderately large. */
