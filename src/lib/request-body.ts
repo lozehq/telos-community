@@ -16,7 +16,9 @@ export const BODY_LIMITS = {
    * `client_max_body_size 25m` so this readable error, not nginx's HTML 413,
    * is what clients see.
    */
-  proxy: 20 * 1024 * 1024, // 20 MB
+  proxy: 5 * 1024 * 1024, // 5 MB
+  // 2026-09-12: 20 MB → 5 MB。审计实测最大真实成功请求约 3.5 MB
+  // (91 万输入 token),5 MB 覆盖全部已观测正常流量,只砍滥用尾巴。
   /** Auth and content creation: small JSON payloads. */
   standard: 100 * 1024, // 100 KB
   /** Admin config updates: model lists can be moderately large. */
