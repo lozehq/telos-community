@@ -72,6 +72,11 @@ import { formatCredits, formatPrice } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
 import { BucketTag } from "@/components/admin/bucket-tag";
 
+/** 耗时同时展示毫秒与秒:毫秒精确、秒数一眼可读,如 "53,112ms(53.1s)"。 */
+function formatMs(ms: number): string {
+  return `${formatNumber(ms)}ms（${(ms / 1000).toFixed(1)}s）`;
+}
+
 function formatNumber(value: number): string {
   return new Intl.NumberFormat("en-US").format(Math.round(value));
 }
@@ -2309,7 +2314,7 @@ const recentColumns: DataTableColumn<RecentCallRow>[] = [
     header: "耗时",
     render: (row) => (
       <span className="text-[12px] tabular-nums text-muted-foreground">
-        {row.latencyMs != null ? `${formatNumber(row.latencyMs)}ms` : "—"}
+        {row.latencyMs != null ? formatMs(row.latencyMs) : "—"}
       </span>
     ),
     sortValue: (row) => row.latencyMs ?? 0,
@@ -2527,11 +2532,11 @@ function CallDetailDrawer({
                 </DetailRow>
                 <DetailRow label="总耗时">
                   {call.latencyMs != null
-                    ? `${formatNumber(call.latencyMs)} ms`
+                    ? formatMs(call.latencyMs)
                     : "—"}
                 </DetailRow>
                 <DetailRow label="首字耗时 (TTFT)">
-                  {call.ttftMs != null ? `${formatNumber(call.ttftMs)} ms` : "—"}
+                  {call.ttftMs != null ? formatMs(call.ttftMs) : "—"}
                 </DetailRow>
                 <DetailRow label="Token(入 / 出)">
                   <span className="tabular-nums">
@@ -2780,7 +2785,7 @@ function PlaygroundDrawer({
             <div className="rounded-md border border-border p-2 text-center">
               <p className="text-[10px] text-muted-foreground">总耗时</p>
               <p className="text-sm font-semibold tabular-nums text-foreground">
-                {totalMs != null ? `${formatNumber(totalMs)}ms` : "—"}
+                {totalMs != null ? formatMs(totalMs) : "—"}
               </p>
             </div>
             <div className="rounded-md border border-border p-2 text-center">
