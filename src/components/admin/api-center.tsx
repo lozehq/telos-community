@@ -1800,7 +1800,7 @@ function UpstreamTab({
             <Input
               value={baseUrl}
               onChange={(event) => setBaseUrl(event.target.value)}
-              placeholder="http://220.160.33.23:3456"
+              placeholder="https://api.example.com"
             />
           </label>
           <label className="space-y-1.5">

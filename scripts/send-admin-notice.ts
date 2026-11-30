@@ -47,7 +47,7 @@ async function main() {
       },
       {
         title: "单账号高消耗提醒",
-        detail: "IP 23.249.26.147 今日消耗 2,054 credit,建议关注是否异常。",
+        detail: "IP 203.0.113.42 今日消耗 2,054 credit,建议关注是否异常。",
         tone: "warn",
       },
       {

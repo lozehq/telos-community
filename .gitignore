@@ -42,5 +42,11 @@ next-env.d.ts
 
 /src/generated/prisma
 
-# local user database
+# local user database & operational backups/scripts
 /data
+/data.bak-*
+/server-backup
+/.posit
+.telos_*.sh
+.telos_*.py
+demo/Telos_1080p_web.mp4
